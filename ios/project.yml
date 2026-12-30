@@ -1,0 +1,45 @@
+name: Lorelia
+options:
+  deploymentTarget:
+    iOS: "17.4"
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    CURRENT_PROJECT_VERSION: 1
+    MARKETING_VERSION: "0.1.0"
+    GENERATE_INFOPLIST_FILE: YES
+targets:
+  Lorelia:
+    type: application
+    platform: iOS
+    sources:
+      - App
+      - path: Resources
+        optional: true
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huruikagi.lorelia
+        INFOPLIST_KEY_CFBundleDisplayName: Lorelia
+        INFOPLIST_KEY_UILaunchScreen_Generation: YES
+        INFOPLIST_KEY_UIApplicationSceneManifest_Generation: YES
+        INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  LoreliaTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.huruikagi.lorelia.tests
+    dependencies:
+      - target: Lorelia
+schemes:
+  Lorelia:
+    build:
+      targets:
+        Lorelia: all
+        LoreliaTests: [test]
+    test:
+      targets:
+        - LoreliaTests

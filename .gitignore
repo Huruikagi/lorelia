@@ -1,0 +1,24 @@
+# Local research material and personal exports
+/tanzakoo/
+/research/
+/phase0a/
+/ios/Resources/Assets.xcassets/
+node_modules/
+.DS_Store
+.build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/
+*.xcarchive/
+*.xcresult/
+*.ipa
+*.p8
+*.p12
+*.key
+*.cer
+*.certSigningRequest
+*.mobileprovision
+*.pem
+*.local.json
+.env*
+lorelia-metrics*.json
