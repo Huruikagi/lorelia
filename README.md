@@ -4,6 +4,8 @@ AIと会話しながら、物語の登場人物のひとりを演じるための
 
 ## iPhone単体での動作検証
 
+[TestFlightの準備と検証項目](ios/TESTFLIGHT.md)
+
 「北門の夜」を題材に、iPhoneから直接ChatGPTに接続し、モデルを選んで日本語の物語を生成します。PCの常時起動や共有のAPIキーは不要です。実際の利用には対象アカウントと生成権限、インターネット接続が必要です。iOSでの実際の認可と生成は検証中です。
 
 - SwiftUI / iOS 17.4以上。Xcode 26以降のMacで `cd ios && bash prepare.sh` を実行し、生成された `Lorelia.xcodeproj` を開きます。Homebrew経由でXcodeGenを使用します。
