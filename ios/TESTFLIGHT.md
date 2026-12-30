@@ -23,6 +23,8 @@
 
 GitHub Actionsの「iOS signing and TestFlight」を選ぶ。実行前にmainのコミットとiOS checksを確認する。
 
+macOSの割り当てに失敗した場合、手動実行時に `intel` をオンにすると標準のIntel Mac（macos-26-intel）を利用できる。通常のiOS checksも手動実行時に同じランナーを選べる。どちらもiPhone向けのビルドを生成する。
+
 - `sign` はアーカイブ、署名済みIPAの書き出し、ローカル署名確認まで。サーバーへ送信しない。
 - `validate` はAppleでの検証まで。ビルドをTestFlightに登録しない。
 - `upload` は検証成功後、内部テスト専用のビルドを送信する。[TestFlightの内部テストグループ](https://developer.apple.com/help/app-store-connect/test-a-beta-version/add-internal-testers/)から処理済みのビルドを選ぶ。輸出コンプライアンス等の質問が表示された場合は内容を確認して回答する。ストア審査提出や一般公開の処理はない。
