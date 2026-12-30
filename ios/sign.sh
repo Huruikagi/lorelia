@@ -64,5 +64,11 @@ ditto -x -k "$work/export/Lorelia.ipa" "$work/unpacked"
 app="$work/unpacked/Payload/Lorelia.app"
 codesign --verify --deep --strict "$app"
 [[ "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" == "$bundle" ]]
+python3 - "$app/Info.plist" <<'PY'
+import plistlib, sys
+with open(sys.argv[1], 'rb') as f:
+    if plistlib.load(f).get('UIDeviceFamily') != [1]:
+        sys.exit('Expected an iPhone-only IPA.')
+PY
 cp "$work/export/Lorelia.ipa" "$RUNNER_TEMP/Lorelia.ipa"
 echo "Verified iOS build $build"

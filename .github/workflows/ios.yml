@@ -17,7 +17,7 @@ permissions:
 jobs:
   ios:
     runs-on: ${{ inputs.runner || 'macos-26' }}
-    timeout-minutes: 25
+    timeout-minutes: 35
     defaults:
       run:
         working-directory: ios
@@ -36,7 +36,7 @@ jobs:
           bash -n upload.sh
           bash prepare.sh
       - name: Boot iPhone
-        timeout-minutes: 5
+        timeout-minutes: 12
         run: |
           set -euo pipefail
           device=$(xcrun simctl list devices available -j | python3 -c 'import json,sys; d=json.load(sys.stdin)["devices"]; print(next(x["udid"] for k in sorted(d,reverse=True) if ".iOS-" in k for x in d[k] if x["name"].startswith("iPhone")))')
