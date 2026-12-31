@@ -116,7 +116,7 @@ struct Reader: View {
             Button("演技の設定", systemImage: "theatermasks") { book.panel = .preferences }
             if !book.choices.isEmpty {
                 Menu("モデル", systemImage: "cpu") {
-                    Picker("モデル", selection: $book.model) {
+                    Picker("モデル", selection: Binding(get: { book.model }, set: { book.selectModel($0) })) {
                         ForEach(book.choices, id: \.slug) { Text($0.display_name ?? $0.slug).tag($0.slug) }
                     }.pickerStyle(.inline)
                 }

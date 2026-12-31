@@ -131,8 +131,7 @@ final class WikiTests: XCTestCase {
         ])
         book.editor = world
         book.consent = true
-        book.choices = [Model(slug: "preview", display_name: "プレビュー", visibility: "list")]
-        book.model = "preview"
+        book.applyCatalog([Model(slug: "preview", display_name: "プレビュー", visibility: "list")])
         book.draft = "門のすき間から外をうかがう。"
         let opening = try XCTUnwrap(story.opening)
         let settings = StoryPanel(book: book, panel: .display)

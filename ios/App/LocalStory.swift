@@ -23,11 +23,12 @@ struct InterruptedGeneration: Codable {
 actor LocalStory {
     private var store: StoryStore?
     private let file: URL
+    nonisolated let accountKey: String
 
     init(subject: String, root: URL = .applicationSupportDirectory) {
-        let key = SHA256.hash(data: Data(subject.utf8)).map { String(format: "%02x", $0) }.joined()
+        accountKey = SHA256.hash(data: Data(subject.utf8)).map { String(format: "%02x", $0) }.joined()
         file = root.appending(path: "Stories", directoryHint: .isDirectory)
-            .appending(path: key + ".sqlite3")
+            .appending(path: accountKey + ".sqlite3")
     }
 
     private func database() throws -> StoryStore {

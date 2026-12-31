@@ -2,6 +2,46 @@ import XCTest
 @testable import Lorelia
 
 final class LoreliaTests: XCTestCase {
+    @MainActor func testModelChoiceSurvivesRelaunchPerAccount() throws {
+        let suite = "model-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let first = Model(slug: "first", display_name: "First", visibility: "list")
+        let second = Model(slug: "second", display_name: "Second", visibility: "list")
+        let renamed = Model(slug: "second", display_name: "New name", visibility: "list")
+        let third = Model(slug: "third", display_name: "Third", visibility: "list")
+
+        @MainActor func launch(_ subject: String, _ items: [Model]) throws -> Book {
+            let book = Book(defaults: try XCTUnwrap(UserDefaults(suiteName: suite)))
+            book.local = LocalStory(subject: subject)
+            book.applyCatalog(items)
+            return book
+        }
+
+        let original = try launch("a", [first, second])
+        XCTAssertEqual(original.model, "first")
+        original.draft = "門を開ける"
+        original.selectModel("second")
+        XCTAssertEqual(original.model, "second")
+        XCTAssertEqual(original.draft, "門を開ける")
+        original.applyCatalog([])
+        XCTAssertTrue(original.model.isEmpty)
+
+        let other = try launch("b", [first, second])
+        XCTAssertEqual(other.model, "first")
+        other.selectModel("first")
+        let restored = try launch("a", [third, first, renamed])
+        XCTAssertEqual(restored.model, "second")
+        restored.applyCatalog([third, first])
+        XCTAssertEqual(restored.model, "third")
+        restored.selectModel("unavailable")
+        XCTAssertEqual(restored.model, "third")
+        restored.applyCatalog([third, renamed])
+        XCTAssertEqual(restored.model, "second")
+        restored.selectModel("third")
+        XCTAssertEqual(try launch("a", [first, second, third]).model, "third")
+    }
+
     func testRegistration() throws {
         let a = try Attempt(hostID:"urn:uuid:" + UUID().uuidString, previous:nil)
         let url = a.authorize("http://127.0.0.1:3456/auth/callback")

@@ -13,8 +13,8 @@ final class Book: ObservableObject {
     @Published var busy = false
     @Published var stage = ""
     @Published var error = ""
-    @Published var choices: [Model] = []
-    @Published var model = ""
+    @Published private(set) var choices: [Model] = []
+    @Published private(set) var model = ""
     @Published var idea = ""
     @Published var editor = World.blank
     @Published var request = ""
@@ -63,6 +63,12 @@ final class Book: ObservableObject {
     @Published var generating = false
     private var job: Task<Void, Never>?
     private let browser = Browser()
+    private let defaults: UserDefaults
+    private var modelKey: String? { local.map { "model." + $0.accountKey } }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+    }
 
     private func clearInputs() {
         idea = ""
@@ -257,8 +263,24 @@ final class Book: ObservableObject {
     func catalog() async throws {
         stage = "モデルを取得中"
         let items = try await Service.models(session())
+        applyCatalog(items)
+    }
+
+    func applyCatalog(_ items: [Model]) {
         choices = items
-        model = items[0].slug
+        // A temporary fallback must not replace the user's explicit choice.
+        if let key = modelKey, let saved = defaults.string(forKey: key),
+           items.contains(where: { $0.slug == saved }) {
+            model = saved
+        } else {
+            model = items.first?.slug ?? ""
+        }
+    }
+
+    func selectModel(_ slug: String) {
+        guard let key = modelKey, choices.contains(where: { $0.slug == slug }) else { return }
+        defaults.set(slug, forKey: key)
+        model = slug
     }
 
     func disconnect() {
@@ -268,8 +290,7 @@ final class Book: ObservableObject {
             disconnected.session = nil
             try disconnected.save()
             self.vault = disconnected
-            self.choices = []
-            self.model = ""
+            self.applyCatalog([])
             self.local = nil
             self.story = nil
             self.clearInputs()
