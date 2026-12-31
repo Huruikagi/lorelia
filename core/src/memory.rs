@@ -4,10 +4,19 @@ use super::{
 };
 use rusqlite::{Connection, params};
 use serde::Serialize;
-use std::{collections::BTreeSet, sync::Arc};
+use std::{
+    collections::{BTreeSet, HashSet},
+    sync::Arc,
+};
 
 const RECENT: usize = 6;
 const PAGE_CHARS: usize = 12000;
+
+#[derive(Debug)]
+pub(crate) struct SceneInput {
+    pub request: Generation,
+    pub complete_sections: HashSet<(String, String)>,
+}
 const GUIDE: &str = r#"
 本編の続きで、過去の約束や発言を確かめるために資料が不足する場合のみ、本文と記録の代わりに【検索】["人物名","特徴的な語句"]だけを返せます。1回限り。現在の設定集と過去の原文を部分一致で調べます。短い語を3つまで。開幕では検索しません。
 "#;
@@ -60,7 +69,7 @@ impl StoryStore {
         &self,
         state: &StorySnapshot,
         prompt: Option<&str>,
-    ) -> Result<Generation> {
+    ) -> Result<SceneInput> {
         let base = state.world.as_ref().ok_or(StoryError::WrongStage)?;
         let mut terms = keywords(prompt.unwrap_or_default(), base);
         let mut focus = terms.clone();
@@ -80,7 +89,18 @@ impl StoryStore {
                 }
             }
         }
-        let settings = selected(base, &focus)?;
+        let view = selected(base, &focus)?;
+        let settings = view.context()?;
+        let mut complete_sections = HashSet::new();
+        for page in &view.pages {
+            if let Some(original) = base.pages.iter().find(|p| p.id == page.id) {
+                for section in &page.sections {
+                    if original.sections.contains(section) {
+                        complete_sections.insert((page.id.clone(), section.heading.clone()));
+                    }
+                }
+            }
+        }
         let mut input = Vec::new();
         let mut context = if let Some(opening) = &state.opening {
             let mut text = format!(
@@ -115,7 +135,10 @@ impl StoryStore {
         request.instructions.push_str(EVIDENCE);
         request.instructions.push_str(GUIDE);
         request.input.extend(input);
-        Ok(request)
+        Ok(SceneInput {
+            request,
+            complete_sections,
+        })
     }
 }
 
@@ -230,7 +253,7 @@ fn excerpt(text: &str, terms: &[String], limit: usize) -> String {
 
 // Select at section granularity so a large unrelated page cannot displace
 // the player's identity, current location, companions or outstanding promises.
-fn selected(world: &World, terms: &[String]) -> Result<String> {
+fn selected(world: &World, terms: &[String]) -> Result<World> {
     let mut view = World {
         title: world.title.clone(),
         player: world.player.clone(),
@@ -299,7 +322,7 @@ fn selected(world: &World, terms: &[String]) -> Result<String> {
         p.sections[0].links.clear();
         view.pages.push(p);
     }
-    view.context()
+    Ok(view)
 }
 
 fn wiki_hits(world: &World, terms: &[String]) -> Vec<(String, String, String, String)> {

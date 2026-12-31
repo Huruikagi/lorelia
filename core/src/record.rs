@@ -63,6 +63,7 @@ fn update_section(
     world: &mut World,
     entry: Entry,
     seen: &mut HashSet<(String, String)>,
+    complete: &HashSet<(String, String)>,
 ) -> Result<()> {
     let title = entry.page.trim();
     let category = entry.category.trim();
@@ -89,7 +90,9 @@ fn update_section(
         _ => return Err(StoryError::InvalidRecord),
     };
     let page = &mut world.pages[index];
-    if !seen.insert((page.id.clone(), heading.into())) {
+    let key = (page.id.clone(), heading.to_owned());
+    let can_replace = complete.contains(&key);
+    if !seen.insert(key) {
         return Err(StoryError::InvalidRecord);
     }
     let mut matching = page.sections.iter_mut().filter(|s| s.heading == heading);
@@ -97,7 +100,22 @@ fn update_section(
         if matching.next().is_some() {
             return Err(StoryError::InvalidRecord);
         }
-        section.body = entry.body;
+        if can_replace {
+            section.body = entry.body;
+            return Ok(());
+        }
+        // An excerpt (including a follow-up search result) never grants
+        // permission to replace the unseen remainder of a section.
+        let prefix: String = heading.chars().take(70).collect();
+        let label = (1..=65)
+            .map(|n| format!("{prefix}（追記{n}）"))
+            .find(|name| !page.sections.iter().any(|s| s.heading == *name))
+            .ok_or(StoryError::InvalidRecord)?;
+        page.sections.push(WikiSection {
+            heading: label,
+            body: entry.body,
+            links: vec![],
+        });
     } else {
         page.sections.push(WikiSection {
             heading: heading.into(),
@@ -109,7 +127,11 @@ fn update_section(
 }
 
 impl SceneRecord {
-    pub(crate) fn from_response(before: &World, response: &str) -> Result<(String, Self, String)> {
+    pub(crate) fn from_response(
+        before: &World,
+        response: &str,
+        complete: &HashSet<(String, String)>,
+    ) -> Result<(String, Self, String)> {
         if response.trim().is_empty() {
             return Err(StoryError::Empty);
         }
@@ -147,7 +169,7 @@ impl SceneRecord {
         }
         let mut seen = HashSet::new();
         for entry in changes.entries {
-            update_section(&mut after, entry, &mut seen)?;
+            update_section(&mut after, entry, &mut seen, complete)?;
         }
         after.bind_links();
         after.validate().map_err(|_| StoryError::InvalidRecord)?;

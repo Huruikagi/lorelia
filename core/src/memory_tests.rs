@@ -200,6 +200,28 @@ fn relevant_wiki_beats_large_unrelated_pages() {
     assert!(extra.input[0].content.contains("宿屋40号"));
 }
 
+#[test]
+fn truncated_sections_are_never_replaced_by_excerpts() {
+    let db = fixture();
+    let state = db.snapshot().unwrap();
+    let mut world = state.world.unwrap();
+    let full = "長い来歴".repeat(1000) + "省略された末尾";
+    world.pages[0].sections[0].body = full.clone();
+    let state = db.save_world(state.revision, world).unwrap();
+    let turn = db.prepare(state.revision, "歩く".into()).unwrap();
+    assert!(!turn.request().input[0].content.contains("省略された末尾"));
+    let update = response("歩いた", "出立").replace(
+        "\"entries\":[]",
+        r#""entries":[{"page":"ユキ","category":"人物","heading":"職業","body":"旅人になった"}]"#,
+    );
+    let played = db.commit_scene(turn, update).unwrap();
+    let world = played.world.unwrap();
+    assert_eq!(world.pages[0].sections[0].body, full);
+    assert_eq!(world.pages[0].sections[1].body, "旅人になった");
+    let retry = db.rewrite(played.revision).unwrap();
+    assert!(!retry.request().input[0].content.contains("旅人になった"));
+}
+
 // Exercise the actual storage and request paths with a long synthetic fixture.
 // Populate identical settings in bulk to avoid spending CI time generating 10k stories.
 #[test]

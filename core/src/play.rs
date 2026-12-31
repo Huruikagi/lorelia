@@ -17,7 +17,7 @@ enum Operation {
 #[derive(Debug, uniffi::Object)]
 pub struct PendingTurn {
     pub(crate) revision: String,
-    request: Generation,
+    input: memory::SceneInput,
     operation: Operation,
     pub(crate) base: World,
     pub(crate) prior: Option<u32>,
@@ -26,7 +26,7 @@ pub struct PendingTurn {
 #[uniffi::export]
 impl PendingTurn {
     pub fn request(&self) -> Generation {
-        self.request.clone()
+        self.input.request.clone()
     }
 }
 
@@ -41,12 +41,12 @@ impl StoryStore {
 }
 
 impl StorySnapshot {
-    fn pending(self, request: Generation, operation: Operation) -> Result<Arc<PendingTurn>> {
+    fn pending(self, input: memory::SceneInput, operation: Operation) -> Result<Arc<PendingTurn>> {
         Ok(Arc::new(PendingTurn {
             prior: self.opening.as_ref().map(|_| self.turn_count),
             base: self.world.ok_or(StoryError::WrongStage)?,
             revision: self.revision,
-            request,
+            input,
             operation,
         }))
     }
@@ -100,7 +100,7 @@ impl StoryStore {
         if state.opening.is_none() {
             return Err(StoryError::WrongStage);
         }
-        let mut request = self.compose(&state, None)?;
+        let mut request = self.compose(&state, None)?.request;
         request.instructions = "日本語の対話型物語でユーザーが演じるplayerの次の台詞や行動を提案します。物語の続きを書いたり行動の結果を決めたりしません。状況と口調に合う、目的や展開が異なる候補を3つ、各80字以内で返してください。説明や見出し、番号は付けず、出力は文字列3つのJSON配列だけにします。".into();
         request.instructions.push_str(memory::EVIDENCE);
         request.input.push(StoryMessage::user(
@@ -114,7 +114,8 @@ impl StoryStore {
         pending: Arc<PendingTurn>,
         response: String,
     ) -> Result<StorySnapshot> {
-        let (reply, frame, recap) = SceneRecord::from_response(&pending.base, &response)?;
+        let (reply, frame, recap) =
+            SceneRecord::from_response(&pending.base, &response, &pending.input.complete_sections)?;
         self.save_scene(pending, reply, frame, recap)
     }
 }
