@@ -83,6 +83,7 @@ fn update_section(
         None if entry.id.is_empty() => {
             let id = Uuid::new_v4().to_string();
             world.pages.push(WikiPage {
+                photo: None,
                 avatar: if category == super::PERSON {
                     world
                         .mobs

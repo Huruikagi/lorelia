@@ -287,7 +287,20 @@ final class WikiTests: XCTestCase {
         mobBook.display(mobState)
         let mobDialogue = Dialogue(text: AttributedString(goblins), cast: SceneCast(mobWorld))
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper)
+        let png = try XCTUnwrap(avatarPng(parts: avatarPresets()[1], size: 512))
+        let imported = try PortraitInput.decode(png)
+        let key = UUID().uuidString
+        var person = hero
+        person.photo = key
+        let source = PortraitSource(local: nil, drafts: [key: png])
+        let article = NavigationStack { WikiArticle(world: world, page: person) { _ in } }
+            .environment(\.portraitSource, source).tint(.pine)
+        let editor = WikiEditor(book: book, page: person) { _ in }.environment(\.portraitSource, source)
         let screens: [(String, AnyView)] = [
+            ("photo-crop", AnyView(PortraitImport(image: imported) { _ in })),
+            ("photo-page", AnyView(article)),
+            ("photo-editor", AnyView(editor)),
+            ("photo-prompt", AnyView(PortraitPromptSheet(page: person))),
             ("mobs", AnyView(AvatarEditor(parts: mobWorld.mobs[0].parts, mobName: "ゴブリンA") { _ in })),
             ("mob-roster", AnyView(NavigationStack { MobRoster(book: mobBook) }.readingAppearance())),
             ("goblins", AnyView(mobDialogue)),
@@ -339,7 +352,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {

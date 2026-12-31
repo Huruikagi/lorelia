@@ -5,6 +5,8 @@ import SwiftUI
 struct SceneCast {
     var names: [String: [UInt32]] = [:]
     var player: [UInt32]?
+    var playerPhoto: String?
+    var photos: [String: String] = [:]
     var mobs: [String: MobPortrait] = [:]
 
     init() {}
@@ -16,9 +18,12 @@ struct SceneCast {
             mobs[mob.name] = mob
         }
         let people = world.people
-        player = people.first { $0.id == world.player }?.portraitParts
+        let role = people.first { $0.id == world.player }
+        player = role?.portraitParts
+        playerPhoto = role?.photo
         for (name, matches) in Dictionary(grouping: people, by: \.title) where matches.count == 1 {
             names[name] = matches[0].portraitParts
+            photos[name] = matches[0].photo
         }
     }
 
@@ -30,6 +35,7 @@ struct SceneCast {
         let text: AttributedString
         let portrait: [UInt32]?
         var mob: MobPortrait? = nil
+        var photo: String? = nil
     }
 
     func blocks(_ text: AttributedString) -> [Block] {
@@ -47,7 +53,7 @@ struct SceneCast {
                         result.append(Block(text: AttributedString(prose), portrait: nil))
                     }
                 }
-                result.append(Block(text: AttributedString(text[line..<end]), portrait: parts, mob: mobs[label]))
+                result.append(Block(text: AttributedString(text[line..<end]), portrait: parts, mob: mobs[label], photo: photos[label]))
                 start = next
             }
             line = next
@@ -72,7 +78,7 @@ struct Dialogue: View {
         } else if player {
             HStack(alignment: .top, spacing: 10) {
                 StoryText(text, player: true)
-                if let face = cast.player { Portrait(parts: face, size: 40) }
+                if let face = cast.player { Portrait(parts: face, size: 40, photo: cast.playerPhoto) }
             }
         } else {
             let blocks = cast.blocks(text)
@@ -85,7 +91,7 @@ struct Dialogue: View {
                                 Portrait(parts: mob.parts, size: 40).contentShape(Circle())
                             }.buttonStyle(.plain).accessibilityLabel("\(mob.name)のアイコンを編集")
                         } else if let face = block.portrait {
-                            Portrait(parts: face, size: 40)
+                            Portrait(parts: face, size: 40, photo: block.photo)
                         }
                         StoryText(block.text).padding(.top, block.portrait == nil ? 0 : 6)
                     }

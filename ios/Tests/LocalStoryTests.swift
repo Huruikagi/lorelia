@@ -83,7 +83,7 @@ final class LocalStoryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = LocalStory(subject: "demo", root: root)
         let pages = ["船長", "水夫", "行商人"].map {
-            WikiPage(id: UUID().uuidString, title: $0, category: "人物", avatar: [], sections: [
+            WikiPage(id: UUID().uuidString, title: $0, category: "人物", avatar: [], photo: nil, sections: [
                 WikiSection(heading: "来歴", body: "一行目\n二行目", links: [])
             ])
         }

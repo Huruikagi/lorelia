@@ -96,7 +96,7 @@ extension Book {
         guard let story, let local, !reading, !creating else { return }
         let world = proposal ?? editor
         run("設定を保存中") {
-            self.updateStory(try await local.save(story, world: world))
+            self.updateStory(try await local.save(story, world: world, photos: self.draftPhotos))
             if self.proposal != nil { self.request = "" }
             self.proposal = nil
             self.question = ""
@@ -128,7 +128,7 @@ extension Book {
         run(rewrite ? "別の応答を生成中" : opening ? "最初の場面を描いています" : "物語を生成中", generation: kind) {
             var state = story
             if opening && self.unsaved {
-                state = try await local.save(story, world: self.editor)
+                state = try await local.save(story, world: self.editor, photos: self.draftPhotos)
                 self.updateStory(state)
             }
             let turn = try await local.prepare(state, text: opening ? nil : text, rewrite: rewrite)

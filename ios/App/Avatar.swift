@@ -7,12 +7,35 @@ extension WikiPage {
     }
 }
 
+struct PortraitSource: EnvironmentKey {
+    let local: LocalStory?
+    let drafts: [String: Data]
+    static let defaultValue = PortraitSource(local: nil, drafts: [:])
+}
+
+extension EnvironmentValues {
+    var portraitSource: PortraitSource {
+        get { self[PortraitSource.self] }
+        set { self[PortraitSource.self] = newValue }
+    }
+}
+
 // Serialize rasterization away from the scrolling and typing paths.
 private actor PortraitCache {
     static let shared = PortraitCache()
     private let images = NSCache<NSString, UIImage>()
 
     init() { images.totalCostLimit = 12 * 1024 * 1024 }
+
+    func photo(id: String, source: PortraitSource, preview: Data?) async -> UIImage? {
+        let key = "\(source.local?.accountKey ?? ""):\(id)" as NSString
+        if let hit = images.object(forKey: key) { return hit }
+        var bytes = preview ?? source.drafts[id]
+        if bytes == nil { bytes = try? await source.local?.photo(id) }
+        guard !Task.isCancelled, let bytes, let image = UIImage(data: bytes) else { return nil }
+        images.setObject(image, forKey: key, cost: 512 * 512 * 4)
+        return image
+    }
 
     func image(parts: [UInt32], pixels: UInt32) -> UIImage? {
         let key = "\(pixels):\(parts)" as NSString
@@ -27,13 +50,17 @@ private actor PortraitCache {
 struct Portrait: View {
     let parts: [UInt32]
     let size: CGFloat
-    @State private var loaded: [UInt32] = []
+    var photo: String? = nil
+    var preview: Data? = nil
+    @Environment(\.portraitSource) private var source
+    private var identity: String { photo ?? "\(parts)" }
+    @State private var loaded = ""
     @State private var image: UIImage?
 
     var body: some View {
         ZStack {
             Color.reply
-            if loaded == parts, let image {
+            if loaded == identity, let image {
                 Image(uiImage: image).resizable().interpolation(.high)
             } else {
                 Image(systemName: "person.fill").foregroundStyle(.secondary)
@@ -43,11 +70,18 @@ struct Portrait: View {
         .clipShape(Circle())
         .overlay(Circle().stroke(.primary.opacity(0.12), lineWidth: 1))
         .accessibilityHidden(true)
-        .task(id: parts) {
-            let result = await PortraitCache.shared.image(parts: parts, pixels: size <= 64 ? 192 : 480)
+        .task(id: identity) {
+            let key = identity
+            var result: UIImage?
+            if let photo {
+                result = await PortraitCache.shared.photo(id: photo, source: source, preview: preview)
+            }
+            if result == nil {
+                result = await PortraitCache.shared.image(parts: parts, pixels: size <= 64 ? 192 : 480)
+            }
             guard !Task.isCancelled else { return }
             image = result
-            loaded = parts
+            loaded = key
         }
     }
 }

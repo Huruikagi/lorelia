@@ -16,7 +16,16 @@ final class Book: ObservableObject {
     @Published private(set) var choices: [Model] = []
     @Published private(set) var model = ""
     @Published var idea = ""
-    @Published var editor = World.blank
+    @Published var draftPhotos: [String: Data] = [:]
+    @Published var editor = World.blank {
+        didSet {
+            guard !draftPhotos.isEmpty else { return }
+            let keep = Set(editor.pages.compactMap(\.photo))
+            if draftPhotos.keys.contains(where: { !keep.contains($0) }) {
+                draftPhotos = draftPhotos.filter { keep.contains($0.key) }
+            }
+        }
+    }
     @Published var request = ""
     @Published var proposal: World?
     @Published var pageProposal: WikiPage?
@@ -215,6 +224,7 @@ final class Book: ObservableObject {
 
     func updateStory(_ state: StorySnapshot) {
         story = state
+        draftPhotos = [:]
         editor = state.world ?? .blank
     }
 

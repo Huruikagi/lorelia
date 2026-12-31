@@ -145,6 +145,7 @@ fn world() -> World {
                 title: title.into(),
                 category: PERSON.into(),
                 avatar: vec![],
+                photo: None,
                 sections: vec![WikiSection {
                     heading: "来歴".into(),
                     body: String::new(),
@@ -626,4 +627,88 @@ fn older_libraries_reset_once() {
             .unwrap();
         assert_eq!(open(&dir).snapshot().unwrap(), draft);
     }
+}
+
+#[test]
+fn photos_are_local_only_and_cannot_be_assigned_by_generated_settings() {
+    let key = uuid::Uuid::new_v4().to_string();
+    let mut w = world();
+    w.pages[0].photo = Some(key.clone());
+    assert!(!w.context().unwrap().contains(&key));
+    assert!(
+        !plan_page(w.clone(), "hero".into(), "編集".into())
+            .unwrap()
+            .input[0]
+            .content
+            .contains(&key)
+    );
+    assert!(
+        parse_world(w.encode().unwrap()).unwrap().pages[0]
+            .photo
+            .is_none()
+    );
+    let mut page = w.pages[0].clone();
+    page.photo = Some(uuid::Uuid::new_v4().to_string());
+    let response = serde_json::to_string(&page).unwrap();
+    assert_eq!(
+        parse_page(response, w.clone(), "hero".into())
+            .unwrap()
+            .photo,
+        Some(key)
+    );
+    page.category = "場所".into();
+    assert!(!valid_page(page));
+}
+
+#[test]
+fn imported_portraits_are_atomic_and_survive_history_and_copy() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let empty = db.snapshot().unwrap();
+    let key = uuid::Uuid::new_v4().to_string();
+    let png = avatar_png(avatar_presets()[0].clone(), 512).unwrap();
+    let mut original = world();
+    original.pages[0].photo = Some(key.clone());
+    assert!(
+        db.save_world(empty.revision.clone(), original.clone())
+            .is_err()
+    );
+    assert!(
+        db.save_world_with_photos(
+            empty.revision.clone(),
+            original.clone(),
+            [(key.clone(), png[..36].to_vec())].into()
+        )
+        .is_err()
+    );
+    assert_eq!(db.snapshot().unwrap(), empty);
+    let draft = db
+        .save_world_with_photos(
+            empty.revision,
+            original.clone(),
+            [(key.clone(), png.clone())].into(),
+        )
+        .unwrap();
+    let id = draft.world_id.unwrap();
+    let opening = db.prepare_opening(draft.revision).unwrap();
+    assert!(!opening.request().input[0].content.contains(&key));
+    let start = db.commit(opening, "開幕".into()).unwrap();
+    let saved = db.checkpoint(start.revision, "変更前".into()).unwrap();
+    let slot = db.checkpoints(id.clone()).unwrap().remove(0);
+    let edited = db.save_world(saved.revision, world()).unwrap();
+    drop(db);
+    let db = open(&dir);
+    assert_eq!(db.world_at(edited.revision.clone(), 0).unwrap(), original);
+    assert_eq!(db.portrait_image(key.clone()).unwrap(), Some(png.clone()));
+    let restored = db.restore(edited.revision, slot.id).unwrap();
+    assert_eq!(restored.world, Some(original.clone()));
+    let other = db.new_book(restored.revision, world()).unwrap();
+    assert_eq!(db.portrait_image(key.clone()).unwrap(), None);
+    let copy = db.select_book(other.revision, id.clone(), true).unwrap();
+    assert_eq!(copy.world, Some(original));
+    let source = db.select_book(copy.revision, id, false).unwrap();
+    let after = db.reset(source.revision).unwrap();
+    db.select_book(after.revision, copy.world_id.unwrap(), false)
+        .unwrap();
+    assert_eq!(db.portrait_image(key).unwrap(), Some(png));
 }

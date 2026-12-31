@@ -99,7 +99,7 @@ struct WorldStudio: View {
                 Divider().overlay(.white.opacity(0.35))
                 HStack {
                     if let role = book.editor.page(book.editor.player) {
-                        Portrait(parts: role.portraitParts, size: 40)
+                        Portrait(parts: role.portraitParts, size: 40, photo: role.photo)
                     }
                     Text("あなたの役　" + book.editor.role).font(.subheadline.bold())
                 }

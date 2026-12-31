@@ -90,9 +90,14 @@ actor LocalStory {
         try database().recordAt(revision: state.revision, turn: turn)
     }
 
-    func save(_ state: StorySnapshot, world: World) throws -> StorySnapshot {
+    func photo(_ id: String) throws -> Data? {
         try Task.checkCancellation()
-        return try database().saveWorld(revision: state.revision, world: world)
+        return try database().portraitImage(id: id)
+    }
+
+    func save(_ state: StorySnapshot, world: World, photos: [String: Data] = [:]) throws -> StorySnapshot {
+        try Task.checkCancellation()
+        return try database().saveWorldWithPhotos(revision: state.revision, world: world, photos: photos)
     }
 
     func list(savesFor id: String?) throws -> [LibraryItem] {

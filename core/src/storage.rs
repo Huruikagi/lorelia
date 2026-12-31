@@ -2,8 +2,40 @@ use super::{
     DISPLAY_TURNS, Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, World, bind_wiki,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
 use uuid::Uuid;
+
+// Only accept referenced crops, in the same transaction as the edited pages.
+// Old keys stay immutable for saved games, rewrites and historical scenes.
+fn verify_photos(db: &Connection, world: &World, photos: &HashMap<String, Vec<u8>>) -> Result<()> {
+    let mut seen = std::collections::HashSet::new();
+    for key in world.pages.iter().filter_map(|p| p.photo.as_ref()) {
+        if !seen.insert(key) {
+            continue;
+        }
+        if let Some(bytes) = photos.get(key) {
+            if bytes.len() > 2 * 1024 * 1024
+                || !bytes.starts_with(b"\x89PNG\r\n\x1a\n")
+                || bytes.get(12..24) != Some(b"IHDR\x00\x00\x02\x00\x00\x00\x02\x00")
+                || resvg::tiny_skia::Pixmap::decode_png(bytes).is_err()
+            {
+                return Err(StoryError::InvalidWorld);
+            }
+            db.execute(
+                "INSERT INTO portraits(book,id,png) SELECT active,?1,?2 FROM library",
+                params![key, bytes],
+            )?;
+        } else if !db.query_row(
+            "SELECT EXISTS(SELECT 1 FROM portraits JOIN library ON book=active WHERE id=?1)",
+            [key],
+            |r| r.get::<_, bool>(0),
+        )? {
+            return Err(StoryError::InvalidWorld);
+        }
+    }
+    Ok(())
+}
 
 fn uid() -> String {
     Uuid::new_v4().to_string()
@@ -96,13 +128,23 @@ impl StoryStore {
         Ok(state)
     }
 
-    fn insert(db: &Connection, world: &World) -> Result<()> {
+    fn insert(db: &Connection, world: &World, source: Option<&str>) -> Result<()> {
         let id = uid();
         let data = world.encode()?;
         db.execute(
             "INSERT INTO books(id,initial,world) VALUES(?1,?2,?2)",
             params![id, data],
         )?;
+        // Copies own their images even if the source world is later deleted.
+        if let Some(source) = source {
+            for key in world.pages.iter().filter_map(|p| p.photo.as_ref()) {
+                db.execute(
+                    "INSERT OR IGNORE INTO portraits(book,id,png)
+                     SELECT ?1,id,png FROM portraits WHERE book=?2 AND id=?3",
+                    params![id, source, key],
+                )?;
+            }
+        }
         db.execute("UPDATE library SET active=?1", [id])?;
         Ok(())
     }
@@ -161,6 +203,14 @@ impl StoryStore {
             6 => {}
             _ => return Err(StoryError::Unsupported),
         }
+        tx.execute_batch(
+            "CREATE TABLE IF NOT EXISTS portraits (
+            book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
+            id TEXT NOT NULL,
+            png BLOB NOT NULL,
+            PRIMARY KEY(book,id)
+        )",
+        )?;
         tx.commit()?;
         Ok(Arc::new(Self { db: Mutex::new(db) }))
     }
@@ -196,7 +246,9 @@ impl StoryStore {
                 .optional()?
                 .ok_or(StoryError::Conflict)?;
             if duplicate {
-                Self::insert(tx, &World::decode(initial)?)?;
+                let world = World::decode(initial)?;
+                Self::insert(tx, &world, Some(&id))?;
+                verify_photos(tx, &world, &HashMap::new())?;
             } else {
                 tx.execute("UPDATE library SET active=?1", [id])?;
             }
@@ -205,10 +257,34 @@ impl StoryStore {
     }
 
     pub fn new_book(&self, revision: String, world: World) -> Result<StorySnapshot> {
-        self.change(&revision, |tx, _| Self::insert(tx, &bind_wiki(world)))
+        self.change(&revision, |tx, _| {
+            let world = bind_wiki(world);
+            Self::insert(tx, &world, None)?;
+            verify_photos(tx, &world, &HashMap::new())
+        })
+    }
+
+    pub fn portrait_image(&self, id: String) -> Result<Option<Vec<u8>>> {
+        Ok(self
+            .lock()?
+            .query_row(
+                "SELECT png FROM portraits JOIN library ON book=active WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?)
     }
 
     pub fn save_world(&self, revision: String, world: World) -> Result<StorySnapshot> {
+        self.save_world_with_photos(revision, world, HashMap::new())
+    }
+
+    pub fn save_world_with_photos(
+        &self,
+        revision: String,
+        world: World,
+        photos: HashMap<String, Vec<u8>>,
+    ) -> Result<StorySnapshot> {
         let world = bind_wiki(world);
         self.change(&revision, |tx, state| {
             if let Some(id) = &state.world_id {
@@ -219,9 +295,9 @@ impl StoryStore {
                     params![world.encode()?, id],
                 )?;
             } else {
-                Self::insert(tx, &world)?;
+                Self::insert(tx, &world, None)?;
             }
-            Ok(())
+            verify_photos(tx,&world,&photos)
         })
     }
 

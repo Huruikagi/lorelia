@@ -57,6 +57,7 @@ struct Reader: View {
         .confirmationDialog("未保存の編集や下書きを破棄しますか？", isPresented: $leaving, titleVisibility: .visible) {
             Button("破棄して移動", role: .destructive) { leave() }
         }
+        .environment(\.portraitSource, PortraitSource(local: book.local, drafts: book.draftPhotos))
     }
 
     private func leave() {
@@ -103,7 +104,7 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.14.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.15.0").font(.caption.monospaced()).foregroundStyle(.secondary)
                 Button { book.panel = .display } label: {
                     Image(systemName: "textformat.size").frame(width: 44, height: 44)
                 }.accessibilityLabel("表示設定").disabled(book.busy)

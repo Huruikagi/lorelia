@@ -14,6 +14,9 @@ struct WikiEditor: View {
     @State private var category: String
     @State private var avatar: [UInt32]
     @State private var editingAvatar = false
+    @State private var importingPhoto = false
+    @State private var photo: String?
+    @State private var cropData: Data?
     @State private var fields: [SectionDraft]
     @State private var request = ""
     @State private var discard = false
@@ -25,12 +28,14 @@ struct WikiEditor: View {
         _title = State(initialValue: page.title)
         _category = State(initialValue: page.category)
         _avatar = State(initialValue: page.avatar)
+        _photo = State(initialValue: page.photo)
         _fields = State(initialValue: page.sections.map { SectionDraft(value: $0) })
     }
 
     private var page: WikiPage {
         WikiPage(id: original.id, title: title.trimmed, category: category.trimmed,
-                 avatar: category.trimmed == "人物" ? avatar : [], sections: fields.map(\.value))
+                 avatar: category.trimmed == "人物" ? avatar : [],
+                 photo: category.trimmed == "人物" ? photo : nil, sections: fields.map(\.value))
     }
 
     private var ready: Bool { validPage(page: page) }
@@ -56,7 +61,11 @@ struct WikiEditor: View {
                     }.disabled(book.busy)
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("反映") { apply(page); dismiss() }
+                    Button("反映") {
+                        if let id = page.photo, let cropData { book.draftPhotos[id] = cropData }
+                        apply(page)
+                        dismiss()
+                    }
                         .disabled(!ready || book.busy || book.pageProposal != nil)
                 }
             }
@@ -65,7 +74,17 @@ struct WikiEditor: View {
             }
         }
         .sheet(isPresented: $editingAvatar) {
-            AvatarEditor(parts: page.portraitParts) { avatar = $0 }
+            AvatarEditor(parts: page.portraitParts) {
+                avatar = $0
+                photo = nil
+                cropData = nil
+            }
+        }
+        .sheet(isPresented: $importingPhoto) {
+            PortraitImport { data in
+                photo = UUID().uuidString
+                cropData = data
+            }
         }
         .interactiveDismissDisabled(changed || book.busy)
         .onDisappear { book.pageProposal = nil }
@@ -76,12 +95,24 @@ struct WikiEditor: View {
         Form {
             Section {
                 if category.trimmed == "人物" {
-                    Button { editingAvatar = true } label: {
-                        HStack(spacing: 14) {
-                            Portrait(parts: page.portraitParts, size: 64)
-                            Text("アイコンを編集")
-                            Spacer()
-                            Image(systemName: "chevron.right").font(.caption)
+                    HStack(spacing: 14) {
+                        Portrait(parts: page.portraitParts, size: 72, photo: photo, preview: cropData)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("人物アイコン").font(.headline)
+                            Text(photo == nil ? "パーツ・モブ" : "取り込んだ画像")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                    Button(photo == nil ? "画像から作成" : "別の画像から作成", systemImage: "photo") {
+                        importingPhoto = true
+                    }
+                    Button(photo == nil ? "アイコンを編集" : "パーツ・モブから選ぶ", systemImage: "person.crop.circle") {
+                        editingAvatar = true
+                    }
+                    if photo != nil {
+                        Button("取り込んだ画像を外す", role: .destructive) {
+                            photo = nil
+                            cropData = nil
                         }
                     }
                 }

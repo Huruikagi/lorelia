@@ -26,7 +26,7 @@ struct PageSummary: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                if page.category == "人物" { Portrait(parts: page.portraitParts, size: 44) }
+                if page.category == "人物" { Portrait(parts: page.portraitParts, size: 44, photo: page.photo) }
                 Text(page.title).font(.headline)
             }
             ForEach(page.sections.indices, id: \.self) { i in
@@ -182,7 +182,7 @@ struct WikiBrowser: View {
                 Section {
                     ForEach(groups[category] ?? [], id: \.id) { page in
                         NavigationLink(value: page.id) {
-                            if page.category == "人物" { Portrait(parts: page.portraitParts, size: 48) }
+                            if page.category == "人物" { Portrait(parts: page.portraitParts, size: 48, photo: page.photo) }
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(page.title).font(.headline)
@@ -218,7 +218,7 @@ struct WikiBrowser: View {
     }
 
     private func create(_ category: String, headings: [String]) {
-        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category, avatar: [],
+        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category, avatar: [], photo: nil,
             sections: headings.map { WikiSection(heading: $0, body: "", links: []) }))
     }
 }
@@ -227,6 +227,7 @@ struct WikiArticle: View {
     let world: World
     let page: WikiPage
     let visit: (String) -> Void
+    @State private var showingPrompt = false
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -243,8 +244,13 @@ struct WikiArticle: View {
                         }
                     }.font(.subheadline.bold()).foregroundStyle(Color.pine)
                     HStack(spacing: 16) {
-                        if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92) }
+                        if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92, photo: page.photo) }
                         Text(page.title).font(.largeTitle.bold())
+                    }
+                    if page.category == "人物" {
+                        Button("画像生成用の文章をコピー", systemImage: "doc.on.doc") { showingPrompt = true }
+                            .font(.callout)
+                            .sheet(isPresented: $showingPrompt) { PortraitPromptSheet(page: page) }
                     }
                     ForEach(page.sections.indices, id: \.self) { i in
                         let section = page.sections[i]

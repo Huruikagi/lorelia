@@ -245,6 +245,7 @@ fn relevant_wiki_beats_large_unrelated_pages() {
             title: format!("宿屋{i}号"),
             category: "場所".into(),
             avatar: vec![],
+            photo: None,
             sections: vec![WikiSection {
                 heading: "地図".into(),
                 body: "西".repeat(2000) + &format!("目印{i}番"),

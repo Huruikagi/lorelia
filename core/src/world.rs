@@ -50,6 +50,7 @@ impl World {
         view.mobs.clear();
         for page in &mut view.pages {
             page.avatar.clear();
+            page.photo = None;
         }
         Ok(format!(
             "あなたの役（player）＝{}\n{}{}",
@@ -154,6 +155,10 @@ fn reconcile(page: &mut WikiPage, old: Option<&WikiPage>) {
         other => other,
     }
     .to_owned();
+    // Only the local editor can create image references.
+    page.photo = old
+        .filter(|p| p.category == PERSON && page.category == PERSON)
+        .and_then(|p| p.photo.clone());
     if page.category != PERSON {
         page.avatar.clear();
     } else if let Some(prior) = old.filter(|p| p.category == PERSON) {

@@ -16,6 +16,9 @@ pub struct WikiPage {
         deserialize_with = "crate::avatar::deserialize"
     )]
     pub avatar: Vec<u32>,
+    // The cropped image is stored once, never embedded in world or scene JSON.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub photo: Option<String>,
     pub sections: Vec<WikiSection>,
 }
 
@@ -79,6 +82,10 @@ impl WikiPage {
             || !valid(&self.category, 32)
             || (!self.avatar.is_empty()
                 && (self.category != PERSON || !crate::avatar::valid(&self.avatar)))
+            || self
+                .photo
+                .as_ref()
+                .is_some_and(|id| self.category != PERSON || uuid::Uuid::try_parse(id).is_err())
             || self.sections.is_empty()
             || self.sections.len() > 64
         {
