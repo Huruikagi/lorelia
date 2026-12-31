@@ -236,13 +236,19 @@
 <path d="M45 143Q55 160 85 170Q106 189 120 188Q134 188 157 170Q182 160 195 143L190 182L181 177Q185 202 156 215L155 209Q144 231 119 236L119 230L104 237Q80 223 72 208L70 214Q51 200 52 180L47 183Z" fill="{low}" stroke="#382336" stroke-width="4"/>
 <path d="M55 163Q85 187 113 190L120 198L127 190Q144 189 181 167Q180 191 158 201L163 185L137 215L143 202L111 229L95 202L101 219Q79 208 72 182L69 195Z" fill="{hair}"/>
 <path d="M88 192L94 199M111 198L115 211M140 192L132 204" fill="none" stroke="{hi}" stroke-width="3"/>
-<!-- eyes0 -->
+<!-- cheeks1 -->
+<g fill="{soft}" opacity=".65">
+<ellipse cx="69" cy="165" rx="10" ry="4.6"/>
+<ellipse cx="171" cy="165" rx="10" ry="4.6"/>
+</g>
+<!-- cheeks2 -->
 <ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
 <path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
 <g transform="translate(240 0) scale(-1 1)">
 <ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
 <path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
 </g>
+<!-- eyes0 -->
 <defs>
 <clipPath id="lens">
 <path d="M-21 -12Q-5 -21 18 -9Q17 16 0 17Q-18 18 -21 -12Z"/>
@@ -279,12 +285,6 @@
 </g>
 </g>
 <!-- eyes1 -->
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-18 2Q-19 -21 0 -21Q18 -21 18 2Q18 21 0 21Q-18 21 -18 2Z"/>
@@ -327,12 +327,6 @@
 <ellipse cx="102" cy="165" rx="1.2" ry="1.2" fill="#ac593d"/>
 </g>
 <!-- eyes2 -->
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-19 2Q-19 -20 1 -20Q19 -20 19 2Q18 20 0 20Q-19 20 -19 2Z"/>
@@ -369,12 +363,6 @@
 </g>
 </g>
 <!-- eyes3 -->
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-21 -12Q-8 -15 18 -6Q17 13 1 13Q-16 13 -21 -12Z"/>
@@ -409,12 +397,6 @@
 </g>
 </g>
 <!-- eyes4 -->
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-23 -10Q-2 -16 19 -3Q14 11 -2 11Q-18 10 -23 -10Z"/>
@@ -451,12 +433,6 @@
 </g>
 </g>
 <!-- eyes5 -->
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-21 -6Q-17 -21 0 -21Q19 -20 19 1Q17 19 0 19Q-18 20 -21 -6Z"/>
@@ -495,12 +471,6 @@
 </g>
 </g>
 <!-- eyes6 -->
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="12.5" ry="6" fill="{blush}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-19 4Q-4 -15 17 4Q-2 0 -19 4Z"/>
@@ -525,12 +495,6 @@
 <path d="M89 168Q85 168 85 173" fill="none" stroke="{shade}" stroke-width="2.6"/>
 </g>
 <!-- eyes7 -->
-<ellipse cx="69" cy="165" rx="9" ry="3.7" fill="{soft}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="9" ry="3.7" fill="{soft}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-20 2Q-16 -9 3 -9Q13 -9 17 -2Q9 11 -9 9Q-18 8 -20 2Z"/>
@@ -571,12 +535,6 @@
 <path d="M94 166Q85 171 87 181" fill="none" stroke="{shade}" stroke-width="2.6"/>
 </g>
 <!-- eyes8 -->
-<ellipse cx="69" cy="165" rx="9" ry="3.7" fill="{soft}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-<g transform="translate(240 0) scale(-1 1)">
-<ellipse cx="69" cy="165" rx="9" ry="3.7" fill="{soft}"/>
-<path d="M63 166L65 163M70 166L72 163" fill="none" stroke="{glow}" stroke-width="1.8"/>
-</g>
 <defs>
 <clipPath id="lens">
 <path d="M-21 4Q-11 -10 6 -9Q17 -9 18 -3Q12 11 -3 11Q-17 11 -21 4Z"/>

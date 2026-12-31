@@ -1,4 +1,5 @@
-//! Ready-made portraits use six indices: style, body, clothing, accent, background, hair.
+//! Ready-made portraits store style, body, clothing, accent, background and hair.
+//! Human designs append a cheeks index.
 //! Their positions and the catalogue order are part of the save format.
 use super::{AvatarSlot, World};
 use serde::{Deserialize, Serialize};
@@ -82,6 +83,7 @@ const DESIGNS: &[Design] = &[
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct MobPortrait {
     pub name: String,
+    #[serde(deserialize_with = "read_parts")]
     pub parts: Vec<u32>,
 }
 
@@ -95,7 +97,27 @@ pub struct MobStyle {
 fn preset(i: usize) -> Vec<u32> {
     let mut parts = vec![i as u32];
     parts.extend(DESIGNS[i].colors);
+    add_default_cheeks(&mut parts);
     parts
+}
+
+pub(crate) fn add_default_cheeks(parts: &mut Vec<u32>) {
+    if parts.len() == 6
+        && let Some(style) = DESIGNS.get(parts[0] as usize)
+        && style.person.is_some()
+    {
+        parts.push(if matches!(style.name, "少年" | "少女") {
+            2
+        } else {
+            0
+        });
+    }
+}
+
+fn read_parts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
+    let mut parts = Vec::<u32>::deserialize(d)?;
+    add_default_cheeks(&mut parts);
+    Ok(parts)
 }
 
 #[uniffi::export]
@@ -133,9 +155,15 @@ pub(crate) fn named(name: &str) -> Option<Vec<u32>> {
 }
 
 pub(crate) fn valid(p: &[u32]) -> bool {
-    p.len() == 6
-        && (p[0] as usize) < DESIGNS.len()
-        && p[1..].iter().all(|&n| (n as usize) < COLORS.len())
+    let Some(style) = p.first().and_then(|&i| DESIGNS.get(i as usize)) else {
+        return false;
+    };
+    let shape = if style.person.is_some() {
+        p.len() == 7 && p[6] <= 2
+    } else {
+        p.len() == 6
+    };
+    shape && p[1..6].iter().all(|&n| (n as usize) < COLORS.len())
 }
 
 pub(crate) fn design(p: &[u32]) -> Option<(&'static Design, [u32; 5])> {
@@ -210,7 +238,7 @@ pub(crate) fn distinguish<'a>(
     if !valid(&parts) {
         return parts;
     }
-    let same = used.filter(|p| p.len() == 6 && p[0] == parts[0]);
+    let same = used.filter(|p| p.len() == parts.len() && p[0] == parts[0]);
     let taken = |n: u32| same.clone().any(|p| p[1] == n);
     if !taken(parts[1]) {
         return parts;

@@ -89,7 +89,9 @@ struct Portrait: View {
 struct AvatarEditor: View {
     private static let slots = avatarSlots()
     private static let presets = avatarPresets()
-    private static let order = [-1, 9, 0, 6, 1, 7, 8, 2, 5, 3, 4, 10]
+    private static let cheeks = 11
+    private static let mobCheeks = 6
+    private static let order = [-1, 9, cheeks, 0, 6, 1, 7, 8, 2, 5, 3, 4, 10]
     private static let styles = mobStyles()
     private static let palette = mobPalette()
     private static let channels = ["絵柄", "肌・体", "服・装備", "目・飾り", "背景", "髪色"]
@@ -97,24 +99,36 @@ struct AvatarEditor: View {
     private let original: [UInt32]
     private let apply: ([UInt32]) -> Void
     @State private var parts: [UInt32]
-    @State private var slot = -1
+    @State private var slot: Int
     @State private var alternate: [UInt32]
-    private var isMob: Bool { parts.count == 6 }
+    private static func usesMobStyle(_ parts: [UInt32]) -> Bool {
+        parts.count != slots.count
+    }
+
+    private var isMob: Bool { Self.usesMobStyle(parts) }
+
+    private func options(for index: Int) -> AvatarSlot {
+        if !isMob { return Self.slots[index] }
+        return index == Self.mobCheeks ? Self.slots[Self.cheeks] : Self.palette
+    }
 
     private var tabs: [Int] {
         if !isMob { return Self.order }
-        return Self.styles[Int(parts[0])].hasHair ? [-1, 1, 2, 3, 4, 5] : [-1, 1, 2, 3, 4]
+        return Self.styles[Int(parts[0])].hasHair ? [-1, 1, Self.mobCheeks, 2, 3, 4, 5] : [-1, 1, 2, 3, 4]
     }
 
     private func label(_ index: Int) -> String {
         if isMob && index < Self.channels.count { return Self.channels[max(index, 0)] }
-        return index < 0 ? "見本" : Self.slots[index].name
+        return index < 0 ? "見本" : options(for: index).name
     }
     @Environment(\.dismiss) private var dismiss
 
-    init(parts: [UInt32], mobName: String? = nil, apply: @escaping ([UInt32]) -> Void) {
+    init(parts: [UInt32], mobName: String? = nil, showCheeks: Bool = false, apply: @escaping ([UInt32]) -> Void) {
         self.mobName = mobName
-        _alternate = State(initialValue: parts.count == 6 ? Self.presets[0] : Self.styles[0].parts)
+        let mob = Self.usesMobStyle(parts)
+        _alternate = State(initialValue: mob ? Self.presets[0] : Self.styles[0].parts)
+        let cheekSlot = mob ? Self.mobCheeks : Self.cheeks
+        _slot = State(initialValue: showCheeks && parts.indices.contains(cheekSlot) ? cheekSlot : -1)
         original = parts
         self.apply = apply
         _parts = State(initialValue: parts)
@@ -142,7 +156,7 @@ struct AvatarEditor: View {
                         Portrait(parts: parts, size: 40)
                         Text("本編サイズ").font(.caption).foregroundStyle(.secondary)
                         Button("元に戻す") {
-                            if original.count != parts.count { alternate = parts }
+                            if Self.usesMobStyle(original) != isMob { alternate = parts }
                             parts = original
                             slot = -1
                         }
@@ -177,7 +191,7 @@ struct AvatarEditor: View {
                                 choice(Self.presets[i], label: "見本 \(i + 1)", color: nil)
                             }
                         } else {
-                            let section = isMob ? Self.palette : Self.slots[slot]
+                            let section = options(for: slot)
                             ForEach(section.labels.indices, id: \.self) { i in
                                 choice(replacing(i), label: section.labels[i],
                                        color: section.colors.isEmpty ? nil : section.colors[i])
@@ -203,7 +217,7 @@ struct AvatarEditor: View {
     }
 
     private func choice(_ value: [UInt32], label: String, color: UInt32?) -> some View {
-        let selected = isMob && color == nil ? value.first == parts.first : value == parts
+        let selected = isMob && slot < 0 ? value.first == parts.first : value == parts
         return Button { parts = value } label: {
             VStack(spacing: 6) {
                 if let rgb = color {

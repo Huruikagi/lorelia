@@ -26,6 +26,7 @@ const SLOTS: &[(&str, &str)] = &[
     ("肌", "薄桃 小麦 桜 蜜 杏 銅 褐色 焦茶 薔薇 砂"),
     ("輪郭", "標準 丸顔 細おもて 卵形 ふっくら 面長 角形"),
     ("背景", "水色 若草 桃 砂 藤 薄緑 蜂蜜 青灰 桜 月白"),
+    ("頬", "なし うっすら しっかり"),
 ];
 
 const PALETTES: [[u32; 10]; 4] = [
@@ -47,16 +48,17 @@ const PALETTES: [[u32; 10]; 4] = [
     ],
 ];
 
-const PRESETS: [[u32; 11]; 9] = [
-    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
-    [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1],
-    [2, 2, 2, 2, 2, 0, 2, 2, 2, 1, 2],
-    [3, 3, 3, 3, 1, 1, 3, 3, 3, 6, 3],
-    [4, 4, 4, 4, 1, 0, 8, 8, 1, 2, 4],
-    [5, 5, 5, 5, 4, 0, 9, 6, 0, 3, 5],
-    [6, 6, 6, 6, 5, 0, 3, 9, 3, 4, 6],
-    [7, 7, 5, 7, 3, 2, 4, 4, 8, 5, 7],
-    [8, 8, 5, 8, 6, 0, 0, 8, 0, 5, 8],
+const CHEEKS: usize = 11;
+const PRESETS: [[u32; 12]; 9] = [
+    [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+    [1, 1, 1, 1, 1, 0, 1, 1, 1, 1, 1, 2],
+    [2, 2, 2, 2, 2, 0, 2, 2, 2, 1, 2, 2],
+    [3, 3, 3, 3, 1, 1, 3, 3, 3, 6, 3, 0],
+    [4, 4, 4, 4, 1, 0, 8, 8, 1, 2, 4, 0],
+    [5, 5, 5, 5, 4, 0, 9, 6, 0, 3, 5, 1],
+    [6, 6, 6, 6, 5, 0, 3, 9, 3, 4, 6, 1],
+    [7, 7, 5, 7, 3, 2, 4, 4, 8, 5, 7, 0],
+    [8, 8, 5, 8, 6, 0, 0, 8, 0, 5, 8, 0],
 ];
 
 #[derive(uniffi::Record)]
@@ -90,7 +92,7 @@ pub fn avatar_presets() -> Vec<Vec<u32>> {
 
 pub(crate) fn guide() -> String {
     let mut guide = String::from(
-        "新しい人物ページには自分の役も含め、設定・年齢・容姿に合うアイコンを選んで数値配列avatarを追加します。人物ごとに顔や配色を変え、既存ページは変更しません。次の順で各項目の番号を1つずつ計11個。例 \"avatar\":[0,0,0,0,0,0,0,0,0,0,0] は銀髪の騎士。\n",
+        "新しい人物ページには自分の役も含め、設定・年齢・容姿に合うアイコンを選んで数値配列avatarを追加します。人物ごとに顔や配色を変え、既存ページは変更しません。次の順で各項目の番号を1つずつ計12個。例 \"avatar\":[0,0,0,0,0,0,0,0,0,0,0,0] は銀髪の騎士。頬は年齢や雰囲気に合わせ、大人や不明な場合は原則0（なし）、柔らかな印象なら1（うっすら）、子供などかわいらしい人物は2（しっかり）。\n",
     );
     for (name, values) in SLOTS {
         guide.push_str(name);
@@ -121,10 +123,20 @@ pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<
     if let Some(name) = value.as_str() {
         return Ok(super::mob::named(name).unwrap_or_default());
     }
-    Ok(serde_json::from_value(value)
-        .ok()
-        .filter(|v: &Vec<u32>| valid(v))
-        .unwrap_or_default())
+    let Ok(mut parts) = serde_json::from_value::<Vec<u32>>(value) else {
+        return Ok(vec![]);
+    };
+    // Earlier saves and some generated arrays omit the trailing cheeks slot.
+    if parts.len() == CHEEKS {
+        let cheeks = PRESETS
+            .iter()
+            .find(|p| p[..10] == parts[..10])
+            .map_or(0, |p| p[CHEEKS]);
+        parts.push(cheeks);
+    } else {
+        super::mob::add_default_cheeks(&mut parts);
+    }
+    Ok(if valid(&parts) { parts } else { vec![] })
 }
 
 #[uniffi::export]
@@ -134,6 +146,8 @@ pub fn default_avatar(id: String) -> Vec<u32> {
         .fold(0u32, |s, b| s.wrapping_mul(31).wrapping_add(u32::from(b)));
     let mut parts = PRESETS[seed as usize % PRESETS.len()];
     parts[10] = (seed / 9) % 10;
+    // The fallback has no age or appearance information.
+    parts[CHEEKS] = 0;
     parts.to_vec()
 }
 
@@ -180,6 +194,7 @@ fn portrait(parts: &[u32]) -> Option<String> {
             let mut person = PRESETS[base];
             person[3] = style.outfit;
             person[4] = 1;
+            person[CHEEKS] = parts[6];
             // Keep the hair silhouette below the hat or helmet.
             if matches!(style.art, "witch" | "knight") {
                 svg.push_str(r##"<defs><clipPath id="brim"><path d="M0 91Q120 74 240 91V240H0Z"/></clipPath></defs><g clip-path="url(#brim)">"##);
@@ -233,6 +248,7 @@ fn draw_person(svg: &mut String, parts: &[u32], recolor: bool) {
         ("neck", 0),
         ("outfit", 3),
         ("face", 9),
+        ("cheeks", CHEEKS),
         ("beard", 5),
         ("eyes", 1),
         ("mouth", 2),
@@ -314,14 +330,64 @@ mod tests {
     }
 
     #[test]
+    fn cheeks_are_independent_of_the_eyes_and_behind_the_beard() {
+        for mut parts in PRESETS {
+            parts[CHEEKS] = 0;
+            let mut plain = String::new();
+            draw_person(&mut plain, &parts, false);
+            assert!(!plain.contains("{blush}") && !plain.contains("{soft}"));
+            let mut variants = std::collections::HashSet::new();
+            for level in 0..=2 {
+                parts[CHEEKS] = level;
+                assert!(variants.insert(avatar_png(parts.to_vec(), 40).unwrap()));
+            }
+            parts[CHEEKS] = 3;
+            assert!(!valid(&parts));
+        }
+        let mut bearded = PRESETS[3];
+        bearded[CHEEKS] = 2;
+        let mut svg = String::new();
+        draw_person(&mut svg, &bearded, false);
+        assert!(svg.find(ART["cheeks2"]).unwrap() < svg.find(ART["beard1"]).unwrap());
+    }
+
+    #[test]
+    fn mob_cheeks_default_to_children_only_and_can_be_overridden() {
+        for style in crate::mob_styles() {
+            let mut p = style.parts;
+            if style.has_hair {
+                let child = matches!(style.name.as_str(), "少年" | "少女");
+                assert_eq!(p[6], if child { 2 } else { 0 });
+                let old = serde_json::json!({"name":style.name, "parts": &p[..6]});
+                assert_eq!(
+                    serde_json::from_value::<crate::MobPortrait>(old)
+                        .unwrap()
+                        .parts,
+                    p
+                );
+                let normal = avatar_png(p.clone(), 120).unwrap();
+                p[6] = 1;
+                assert_ne!(avatar_png(p.clone(), 120).unwrap(), normal);
+                p[6] = 3;
+            } else {
+                p.push(1);
+            }
+            assert!(!valid(&p));
+        }
+    }
+
+    #[test]
     fn generated_portraits_stay_local_and_survive_edits() {
         let mut w = parse_world(r#"{"title":"港","setting":"秋","situation":"夜","player":"リン","pages":[
         {"title":"リン","category":"人物","avatar":[2,2,2,2,2,0,2,2,2,1,2],"sections":[{"heading":"容姿","body":"黒髪"}]},
         {"title":"カイ","category":"人物","avatar":{"broken":true},"sections":[{"heading":"役","body":"町人"}]},
+        {"title":"ユナ","category":"人物","avatar":[0,0,0,0,0,0,0,0,0,0,0,1],"sections":[{"heading":"役","body":"案内人"}]},
         {"title":"船","category":"場所","avatar":[0,0,0,0,0,0,0,0,0,0,0],"sections":[{"heading":"場所","body":"海"}]}]}"#.into()).unwrap();
         assert_eq!(w.pages[0].avatar, PRESETS[2]);
         assert!(valid(&w.pages[1].avatar));
-        assert!(w.pages[2].avatar.is_empty());
+        assert_eq!(w.pages[1].avatar[CHEEKS], 0);
+        assert_eq!(w.pages[2].avatar[CHEEKS], 1);
+        assert!(w.pages[3].avatar.is_empty());
         let other = w.pages[1].clone();
         w.pages[0].avatar = PRESETS[4].to_vec();
         assert!(!w.context().unwrap().contains("avatar"));
@@ -339,5 +405,6 @@ mod tests {
         let w = World::decode(w.encode().unwrap()).unwrap();
         assert_eq!(w.pages[0].avatar, PRESETS[4]);
         assert_eq!(w.pages[1], other);
+        assert_eq!(w.pages[2].avatar[CHEEKS], 1);
     }
 }

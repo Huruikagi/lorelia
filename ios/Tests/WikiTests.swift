@@ -45,6 +45,9 @@ final class WikiTests: XCTestCase {
         let old = world.pages[0].portraitParts
         world.pages[0].avatar = old
         world.pages[0].avatar[6] = (old[6] + 1) % 10
+        let cheeks = try XCTUnwrap(avatarSlots().firstIndex { $0.name == "頬" })
+        XCTAssertEqual(avatarSlots()[cheeks].labels, ["なし", "うっすら", "しっかり"])
+        world.pages[0].avatar[cheeks] = (old[cheeks] + 1) % 3
         _ = try await db.save(initial, world: world)
         let reopened = LocalStory(subject: "portraits", root: root)
         let state = try await reopened.load()
@@ -296,7 +299,10 @@ final class WikiTests: XCTestCase {
         let article = NavigationStack { WikiArticle(world: world, page: person) { _ in } }
             .environment(\.portraitSource, source).tint(.pine)
         let editor = WikiEditor(book: book, page: person) { _ in }.environment(\.portraitSource, source)
+        let boy = try XCTUnwrap(mobStyles().first { $0.name == "少年" })
         let screens: [(String, AnyView)] = [
+            ("cheeks", AnyView(AvatarEditor(parts: avatarPresets()[0], showCheeks: true) { _ in })),
+            ("mob-cheeks", AnyView(AvatarEditor(parts: boy.parts, mobName: boy.name, showCheeks: true) { _ in })),
             ("photo-crop", AnyView(PortraitImport(image: imported) { _ in })),
             ("photo-page", AnyView(article)),
             ("photo-editor", AnyView(editor)),
@@ -352,7 +358,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
