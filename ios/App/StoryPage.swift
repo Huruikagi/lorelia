@@ -5,7 +5,6 @@ struct StoryPage: View {
     let story: StorySnapshot
     let opening: String
     @FocusState private var typing: Bool
-    @State private var confirmRewrite = false
     @State private var archive: SceneRecord?
     @State private var history = false
     @State private var recap = false
@@ -166,24 +165,36 @@ struct StoryPage: View {
                 Button("あらすじ") { typing = false; recap = true }.disabled(book.busy)
                 Spacer()
                 Button { typing = false; book.suggest() } label: {
-                    Label("候補を見る", systemImage: "lightbulb")
+                    Label("候補", systemImage: "lightbulb")
                 }.disabled(!book.canGenerate)
                 Spacer()
-                Button { confirmRewrite = true } label: {
+                Button { typing = false; book.panel = .rewrite } label: {
                     Label("再生成", systemImage: "arrow.clockwise")
-                }.disabled(!book.canGenerate).confirmationDialog("直前の応答を生成し直しますか？ 成功すると元の本文と自動更新した設定が置き換わります。", isPresented: $confirmRewrite, titleVisibility: .visible) {
-                    Button("再生成する") { typing = false; book.play(rewrite: true) }
-                }
+                }.disabled(!book.canGenerate)
             }.font(.subheadline)
+            if !book.direction.trimmed.isEmpty && book.outgoing == nil {
+                HStack {
+                    Button { typing = false; book.panel = .performance } label: {
+                        Label("演出　" + book.direction.trimmed, systemImage: "film")
+                            .lineLimit(1).truncationMode(.tail)
+                    }
+                    Spacer()
+                    Button { book.direction = "" } label: { Image(systemName: "xmark.circle.fill") }
+                        .accessibilityLabel("演出を外す")
+                }.font(.footnote).padding(.horizontal, 4)
+            }
             HStack(alignment: .bottom) {
+                Button { typing = false; book.panel = .performance } label: {
+                    Image(systemName: "plus.circle").font(.title2).frame(width: 34, height: 36)
+                }.accessibilityLabel("演技の書き分けと演出")
                 TextField("あなたの台詞や行動", text: $book.draft, axis: .vertical)
                     .lineLimit(1...5).focused($typing).textFieldStyle(.roundedBorder)
                 Button { typing = false; book.play() } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
                 }.accessibilityLabel("送信")
-                    .disabled(!book.canGenerate || book.draft.trimmed.isEmpty || book.draft.count > 2000)
+                    .disabled(!book.canGenerate || !book.validTurn)
             }
-            if book.draft.count > 2000 { Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(Color.warningText) }
+            DraftWarning(book: book)
         }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).disabled(book.busy)
     }
 }

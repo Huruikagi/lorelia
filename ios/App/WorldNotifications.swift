@@ -120,7 +120,7 @@ struct WorldNotificationRoute: ViewModifier {
         inbox.target = nil
         if story.worldId == id && book.screen != .newWorld {
             if book.reading { book.screen = .settings }
-        } else if book.unsaved || book.proposal != nil || !book.draft.isEmpty ||
+        } else if book.unsaved || book.proposal != nil || book.hasDraft ||
                     !book.request.isEmpty || (book.creating && !book.idea.isEmpty) {
             confirm = id
         } else { book.showSavedWorld(id) }

@@ -64,6 +64,7 @@ struct Reader: View {
             book.editor = book.story?.world ?? .blank
             book.request = ""
             book.draft = ""
+            book.direction = ""
             book.proposal = nil
             book.panel = .library
         } else { book.closeStudio() }
@@ -72,7 +73,7 @@ struct Reader: View {
     private func navigate(toLibrary: Bool) {
         leaveForLibrary = toLibrary
         if book.unsaved || book.proposal != nil || !book.request.trimmed.isEmpty ||
-           (toLibrary && !book.draft.trimmed.isEmpty) || (book.creating && !book.idea.trimmed.isEmpty) {
+           (toLibrary && book.hasDraft) || (book.creating && !book.idea.trimmed.isEmpty) {
             leaving = true
         } else { leave() }
     }
@@ -102,7 +103,7 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.11.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.12.0").font(.caption.monospaced()).foregroundStyle(.secondary)
                 Button { book.panel = .display } label: {
                     Image(systemName: "textformat.size").frame(width: 44, height: 44)
                 }.accessibilityLabel("表示設定").disabled(book.busy)
@@ -179,7 +180,7 @@ struct GenerationControls: View {
             Text("ChatGPTプラン").foregroundStyle(.secondary)
         }.font(.caption)
         if !book.consent {
-            Toggle("生成時に入力、設定、会話の原文・要約と演技指示をOpenAIに送ります。本編でAIが追加検索した場合、該当箇所を添えてもう1回生成します。利用枠と、設定によっては追加クレジットを消費することに同意します。", isOn: $book.consent)
+            Toggle("生成時に入力、設定、会話の原文・要約と演技指示、演出リクエストをOpenAIに送ります。本編でAIが追加検索した場合、該当箇所を添えてもう1回生成します。利用枠と、設定によっては追加クレジットを消費することに同意します。", isOn: $book.consent)
                 .font(.footnote)
         }
     }

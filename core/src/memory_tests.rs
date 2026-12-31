@@ -23,6 +23,70 @@ fn response(reply: &str, recap: &str) -> String {
 }
 
 #[test]
+fn direction_is_ephemeral_and_rewrite_keeps_only_the_performance() {
+    let db = fixture();
+    let prompt = "【台詞】信じてるよ。\n【行動】微笑む。\n【心の声】手紙は隠そう。";
+    let turn = db
+        .prepare(db.snapshot().unwrap().revision, prompt.into())
+        .unwrap();
+    let direct =
+        |request, text: &str| direct_scene(request, Acting::PlayerOnly, Mismatch::Ask, text.into());
+    let follow = db
+        .lookup(turn.clone(), r#"【検索】["手紙"]"#.into())
+        .unwrap();
+    for original in [turn.request(), follow] {
+        let request = direct(original, "沈黙を描く");
+        assert!(request.instructions.contains("内心"));
+        assert_eq!(
+            request.input.last().unwrap().content,
+            "【今回の演出】\n沈黙を描く"
+        );
+        assert_eq!(request.input[request.input.len() - 2].content, prompt);
+    }
+    let saved = db
+        .commit_scene(turn, response("相手は頷いた。", "頷いた。"))
+        .unwrap();
+    let retry = db.rewrite(saved.revision.clone()).unwrap();
+    assert_eq!(
+        direct(retry.request(), " ").input.last().unwrap().content,
+        prompt
+    );
+    let edited = direct(retry.request(), "短く");
+    assert!(edited.input.last().unwrap().content.ends_with("短く"));
+    assert!(
+        edited
+            .input
+            .iter()
+            .all(|m| !m.content.contains("沈黙を描く"))
+    );
+    let next = db
+        .prepare(saved.revision.clone(), "進む".into())
+        .unwrap()
+        .request();
+    assert!(next.input.iter().all(|m| !m.content.contains("沈黙を描く")));
+    let history = db.history(saved.revision, 1, "手紙".into()).unwrap();
+    assert_eq!(history[0].prompt, prompt);
+}
+
+#[test]
+fn excerpts_keep_the_active_thought_marker() {
+    let db = fixture();
+    let text = format!(
+        "【台詞】大丈夫。【心の声】{}\n青い封蝋{}",
+        "遠く".repeat(350),
+        "近く".repeat(300)
+    );
+    let turn = db.prepare(db.snapshot().unwrap().revision, text).unwrap();
+    let state = db.commit(turn, "静かな朝".into()).unwrap();
+    let next = db.prepare(state.revision, "振り返る".into()).unwrap();
+    let lookup = db.lookup(next, r#"【検索】["青い封蝋"]"#.into()).unwrap();
+    let context = &lookup.input[0].content;
+    assert!(context.contains("【心の声】…"));
+    assert!(context.contains("青い封蝋"));
+    assert!(!context.contains("【台詞】大丈夫"));
+}
+
+#[test]
 fn recent_boundary_history_and_optional_search() {
     let db = fixture();
     let mut state = db.snapshot().unwrap();

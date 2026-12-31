@@ -148,6 +148,7 @@ final class WikiTests: XCTestCase {
         let local = LocalStory(subject: "preview", root: root)
         let story = try await longStory(local, turns: 3)
         book.local = local
+        book.display(story)
         var world = try sample()
         let before = world
         var hero = world.pages[0]
@@ -181,6 +182,8 @@ final class WikiTests: XCTestCase {
         trace.lastProgress = Date()
         trace.ended = Date()
         let screens: [(String, AnyView)] = [
+            ("performance", AnyView(StoryPanel(book: book, panel: .performance))),
+            ("rewrite", AnyView(StoryPanel(book: book, panel: .rewrite))),
             ("diagnostics", AnyView(NavigationStack { GenerationDiagnostics(trace: trace) }.readingAppearance())),
             ("outgoing", AnyView(transcript)),
             ("settings", AnyView(settings)),
@@ -198,6 +201,9 @@ final class WikiTests: XCTestCase {
             ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))
         ]
         for (name, screen) in screens {
+            book.draft = name == "performance" ? "【台詞】もちろん信じてるよ。\n【行動】小さく笑う。\n【心の声】手紙のことは黙っていよう。" : "門のすき間から外をうかがう。"
+            book.direction = ["performance", "reading"].contains(name) ? "二人の沈黙を丁寧に描いて。" : ""
+            book.rewriteDirection = "足音が聞こえるところで止めて。"
             let dark = name.hasSuffix("-dark")
             defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
             defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
@@ -220,7 +226,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if ["diagnostics", "time", "outgoing", "history", "recap"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
                 try await Task.sleep(for: .milliseconds(250))
                 XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")

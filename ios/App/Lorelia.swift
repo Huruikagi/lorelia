@@ -21,6 +21,10 @@ final class Book: ObservableObject {
     @Published var proposal: World?
     @Published var pageProposal: WikiPage?
     @Published var draft = ""
+    @Published var direction = ""
+    @Published var rewriteDirection = ""
+    var hasDraft: Bool { !draft.trimmed.isEmpty || !direction.trimmed.isEmpty }
+    var validTurn: Bool { PerformanceCue.valid(draft) && direction.count <= 500 }
     @Published private(set) var outgoing: String?
     @Published var eraMode: EraMode = .automatic
     var canGenerate: Bool { !busy && consent && !model.isEmpty }
@@ -51,7 +55,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
-        case library, saves, preferences, display, suggestions, diagnostics
+        case library, saves, preferences, display, suggestions, diagnostics, performance, rewrite
         var id: String { rawValue }
     }
     var creating: Bool { story?.world == nil || screen == .newWorld }
@@ -88,7 +92,12 @@ final class Book: ObservableObject {
     }
 
     func endInput(committed: Bool) {
-        if let outgoing, !committed { draft = outgoing }
+        if let outgoing {
+            if committed {
+                rewriteDirection = direction
+                direction = ""
+            } else { draft = outgoing }
+        }
         outgoing = nil
         pending = ""
     }
@@ -98,6 +107,8 @@ final class Book: ObservableObject {
         idea = ""
         request = ""
         draft = ""
+        direction = ""
+        rewriteDirection = ""
         proposal = nil
         editor = .blank
         metrics = ""
@@ -154,7 +165,8 @@ final class Book: ObservableObject {
                     case .opening, .page: text = ""
                     }
                     try await local.remember(InterruptedGeneration(revision: story.revision, kind: generation,
-                                                                 text: text, detail: detail, eraMode: eraMode))
+                                                                 text: text, detail: detail, eraMode: eraMode,
+                                                                 direction: direction, rewriteDirection: rewriteDirection))
                 }
                 try Task.checkCancellation()
                 try await work()
@@ -278,7 +290,10 @@ final class Book: ObservableObject {
                 idea = input.text
                 detail = input.detail
                 eraMode = input.eraMode
-            case .turn, .rewrite, .suggestions: draft = input.text
+            case .turn, .rewrite, .suggestions:
+                draft = input.text
+                direction = input.direction ?? ""
+                rewriteDirection = input.rewriteDirection ?? ""
             case .revision:
                 if reading { screen = .settings }
                 request = input.text

@@ -79,6 +79,41 @@ final class GenerationTests: XCTestCase {
         XCTAssertTrue(book.draft.isEmpty)
     }
 
+    @MainActor func testPerformanceAndDirectionHaveDifferentLifetimes() {
+        let book = Book()
+        XCTAssertTrue(PerformanceCue.valid("従来の自由入力"))
+        XCTAssertFalse(PerformanceCue.valid("【台詞】\n【行動】　【心の声】"))
+        let words = PerformanceCue.speech.appending(to: "") + "信じてるよ"
+        let gesture = PerformanceCue.action.appending(to: words) + "笑う"
+        let draft = PerformanceCue.thought.appending(to: gesture) + "手紙のことは黙っていよう"
+        XCTAssertEqual(draft, "【台詞】信じてるよ\n【行動】笑う\n【心の声】手紙のことは黙っていよう")
+        XCTAssertEqual(PerformanceCue.free.appending(to: "【台詞】"), "【自由】")
+        book.draft = draft
+        book.direction = String(repeating: "夜", count: 501)
+        XCTAssertFalse(book.validTurn)
+        book.direction = "静かに"
+        XCTAssertTrue(book.validTurn)
+        book.beginInput(.turn)
+        XCTAssertEqual(book.outgoing, draft)
+        book.endInput(committed: false)
+        XCTAssertEqual(book.draft, draft)
+        XCTAssertEqual(book.direction, "静かに")
+        book.beginInput(.turn)
+        book.endInput(committed: true)
+        XCTAssertFalse(book.hasDraft)
+        XCTAssertEqual(book.rewriteDirection, "静かに")
+        book.draft = "次の台詞"
+        book.direction = "急いで"
+        book.rewriteDirection = ""
+        book.beginInput(.rewrite)
+        book.endInput(committed: true)
+        XCTAssertEqual(book.draft, "次の台詞")
+        XCTAssertEqual(book.direction, "急いで")
+        XCTAssertEqual(book.rewriteDirection, "")
+        book.beginNewWorld()
+        XCTAssertFalse(book.hasDraft)
+    }
+
     func testOnlyClosedPagesCountAcrossDeltas() throws {
         var counter = PageCounter()
         let prefix = "~~~json\n" + #"{"setting":"pages ] }","other":{"pages":[{"title":"別","sections":[]}]},"pages":["#
@@ -167,6 +202,12 @@ final class GenerationTests: XCTestCase {
         XCTAssertEqual(retry?.eraMode, .named)
         let second = await reopened.interrupted(state)
         XCTAssertNil(second)
+        try await db.remember(InterruptedGeneration(revision: state.revision, kind: .rewrite, text: "【心の声】秘密だ",
+                                                    detail: .rich, direction: "次の演出", rewriteDirection: "前の演出"))
+        let retryTurn = await reopened.interrupted(state)
+        XCTAssertEqual(retryTurn?.text, "【心の声】秘密だ")
+        XCTAssertEqual(retryTurn?.direction, "次の演出")
+        XCTAssertEqual(retryTurn?.rewriteDirection, "前の演出")
         try await db.remember(draft)
         let world = try parseWorld(text: #"{"title":"王都","setting":"門","player":"ユキ","situation":"夜","pages":[{"title":"ユキ","category":"人物","sections":[{"heading":"来歴","body":"門番"}]}]}"#)
         let saved = try await db.apply(.create(world), to: state)

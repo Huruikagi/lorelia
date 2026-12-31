@@ -225,7 +225,12 @@ pub enum Mismatch {
 }
 
 #[uniffi::export]
-pub fn direct_scene(mut request: Generation, acting: Acting, mismatch: Mismatch) -> Generation {
+pub fn direct_scene(
+    mut request: Generation,
+    acting: Acting,
+    mismatch: Mismatch,
+    direction: String,
+) -> Generation {
     request.instructions.push_str(match acting {
         Acting::Natural=>"ユーザーの自然な仕草や心情を補って構いません。",
         Acting::PlayerOnly=>"ユーザーが書いていない自分の役の行動、台詞、反応、心情は一切補わず、他の人物と情景を描いてください。",
@@ -238,6 +243,13 @@ pub fn direct_scene(mut request: Generation, acting: Acting, mismatch: Mismatch)
             Mismatch::Adjust=>"入力した行動が設定と矛盾する場合は、設定を変えずに本人の目的に沿って行動を自然に補正してください。",
             Mismatch::Ask=>"入力した行動が確定した設定と矛盾する場合だけ、本文の代わりに先頭に【確認】と付けて短い確認の質問だけを返してください。確認の質問を返す場合だけ【記録】は不要です。通常の場面では確認の印を付けず、必ず本文と記録を返します。",
         });
+    }
+    let direction = direction.trim();
+    if !direction.is_empty() {
+        request.instructions.push_str("最後の【今回の演出】はこの応答だけの描写の希望です。直前の入力を演じ、演出の指示自体を引用したり台詞・出来事・設定・記録・検索語に含めたりしません。演技範囲や出力形式は維持します。");
+        request
+            .input
+            .push(StoryMessage::user(format!("【今回の演出】\n{direction}")));
     }
     request
 }

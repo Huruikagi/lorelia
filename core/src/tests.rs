@@ -461,10 +461,20 @@ fn suggestions_are_read_only_and_instructions_are_scoped() {
         Err(StoryError::InvalidSuggestions)
     );
     let turn = db.prepare(state.revision, "開ける".into()).unwrap();
-    let request = direct_scene(turn.request(), Acting::PlayerOnly, Mismatch::Ask);
+    let request = direct_scene(
+        turn.request(),
+        Acting::PlayerOnly,
+        Mismatch::Ask,
+        String::new(),
+    );
     assert!(request.instructions.contains("一切補わず"));
     assert!(request.instructions.contains("【確認】"));
-    let default = direct_scene(turn.request(), Acting::Natural, Mismatch::Describe);
+    let default = direct_scene(
+        turn.request(),
+        Acting::Natural,
+        Mismatch::Describe,
+        String::new(),
+    );
     assert!(!default.instructions.contains("【確認】"));
     let quick = plan_world("夜".into(), None, Detail::Quick, EraMode::Automatic).unwrap();
     let deep = plan_world("夜".into(), None, Detail::Deep, EraMode::Automatic).unwrap();

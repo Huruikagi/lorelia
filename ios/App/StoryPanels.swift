@@ -13,6 +13,8 @@ struct StoryPanel: View {
                 case .preferences: PerformanceSettings(book: book)
                 case .display: DisplaySettings()
                 case .diagnostics: GenerationDiagnostics(trace: book.lastTrace)
+                case .performance: PerformanceEditor(book: book)
+                case .rewrite: RewriteEditor(book: book)
                 case .suggestions:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {

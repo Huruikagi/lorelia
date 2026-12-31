@@ -7,13 +7,19 @@ struct InterruptedGeneration: Codable {
     let revision: String
     let kind: GenerationKind
     let text: String
+    let direction: String?
+    let rewriteDirection: String?
     let scale: String
     private let era: String?
 
-    init(revision: String, kind: GenerationKind, text: String, detail: Detail, eraMode: EraMode = .automatic) {
+    init(revision: String, kind: GenerationKind, text: String, detail: Detail, eraMode: EraMode = .automatic,
+         direction: String = "", rewriteDirection: String = "") {
         self.revision = revision
         self.kind = kind
         self.text = text
+        let playing = kind == .turn || kind == .rewrite || kind == .suggestions
+        self.direction = playing ? direction : nil
+        self.rewriteDirection = playing ? rewriteDirection : nil
         era = eraMode == .named ? "named" : eraMode == .plain ? "plain" : nil
         scale = detail == .deep ? "deep" : detail == .quick ? "quick" : "rich"
     }
