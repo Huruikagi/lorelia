@@ -137,11 +137,20 @@ extension WikiSection {
     mutating func connect(label: String, to page: WikiPage) {
         let token = "[[" + label + "]]"
         if !body.contains(token) {
-            if !body.contains("[["), let range = body.range(of: label) {
-                body.replaceSubrange(range, with: token)
-            } else {
-                body += token
+            // Only wrap prose. Earlier links and their labels stay intact.
+            var start = body.startIndex
+            var inserted = false
+            while start < body.endIndex {
+                let next = body.range(of: "[[", range: start..<body.endIndex)
+                if let range = body.range(of: label, range: start..<(next?.lowerBound ?? body.endIndex)) {
+                    body.replaceSubrange(range, with: token)
+                    inserted = true
+                    break
+                }
+                guard let next, let close = body.range(of: "]]", range: next.upperBound..<body.endIndex) else { break }
+                start = close.upperBound
             }
+            if !inserted { body += token }
         }
         links.removeAll { $0.label == label }
         links.append(WikiLink(label: label, target: page.id))

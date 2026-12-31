@@ -192,7 +192,7 @@ struct WikiBrowser: View {
     }
 }
 
-private struct WikiArticle: View {
+struct WikiArticle: View {
     let world: World
     let page: WikiPage
     let visit: (String) -> Void
