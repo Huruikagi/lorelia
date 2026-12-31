@@ -71,8 +71,49 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(unchanged.revision, story.revision)
     }
 
+    private func longStory(_ local: LocalStory, turns: Int) async throws -> StorySnapshot {
+        let empty = try await local.load()
+        var state = try await local.save(empty, world: sample())
+        let actions = ["あたりを見回す", "門の外を指さす", "もう少し待つ", "耳を澄ませる"]
+        let lines = ["王都の北門に日が落ちた。", "門番と、次の満月に北門で会う約束を交わした。",
+                     "風に乗って、遠くから馬の足音が聞こえる。", "店じまいをした行商人が門のほうへ歩いてくる。"]
+        for n in 0...turns {
+            let turn = try await local.prepare(state, text: n == 0 ? nil : actions[n % 4])
+            let line = n == 1 ? "「満月の夜、鐘が三度鳴ったらここで」" : lines[n % 4]
+            let data = """
+            \(line)
+            【記録】
+            {"at":"0042-03-31 18:30","summary":"門の前","recap":"\(lines[n % 4])","entries":[],"rules":[]}
+            """
+            state = try await local.finish(turn, stream: StoryStream(text: data, completed: true))
+        }
+        return state
+    }
+
+    func testSearchAndContinueLongStory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "long", root: root)
+        let state = try await longStory(local, turns: 35)
+        XCTAssertEqual(state.turnCount, 35)
+        XCTAssertEqual(state.messages.count, 40)
+        let results = try await local.history(state, through: state.turnCount, query: "鐘が三度")
+        XCTAssertEqual(results.map(\.turn), [1])
+        let next = try await local.prepare(state, text: "合図を思い出す")
+        XCTAssertFalse(next.request().input[0].content.contains("鐘が三度"))
+        let request = try await local.lookup(next, response: "【検索】[\"鐘\"]")
+        XCTAssertTrue(request.input[0].content.contains("鐘が三度"))
+        XCTAssertEqual(request.input.last?.content, "合図を思い出す")
+        let check = try await local.load()
+        XCTAssertEqual(state.revision, check.revision)
+    }
+
     @MainActor func testWikiScreensLayOutAtPhoneWidth() async throws {
         let book = Book()
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "preview", root: root)
+        let story = try await longStory(local, turns: 3)
         var world = try sample()
         let before = world
         var hero = world.pages[0]
@@ -90,6 +131,7 @@ final class WikiTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
         let screens: [(String, AnyView)] = [
+            ("history", AnyView(HistoryView(book: book, local: local, story: story))),
             ("index", AnyView(WikiBrowser(book: book))),
             ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
             ("time", AnyView(TimelineEditor(timeline: .constant(world.timeline)))),
@@ -103,6 +145,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
+            if name == "history" { try await Task.sleep(for: .milliseconds(400)) }
             let rect = CGRect(x: view.bounds.midX - 187.5, y: view.bounds.midY - 333.5, width: 375, height: 667)
             let image = UIGraphicsImageRenderer(size: rect.size).image { context in
                 context.cgContext.translateBy(x: -rect.minX, y: -rect.minY)

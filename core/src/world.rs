@@ -42,7 +42,7 @@ impl World {
         Ok(self)
     }
 
-    fn context(&self) -> Result<String> {
+    pub(crate) fn context(&self) -> Result<String> {
         Ok(format!(
             "あなたの役（player）＝{}\n{}{}",
             self.player_name()?,
@@ -248,15 +248,12 @@ pub(crate) fn json_body(text: &str) -> Result<&str> {
     Ok(json)
 }
 
-pub(crate) fn scene(world: &World) -> Result<Generation> {
-    Ok(Generation {
+pub(crate) fn scene(context: String) -> Generation {
+    Generation {
         instructions: String::from(
             "日本語の対話型物語を演じます。最初の入力のJSONは確定した設定です。playerはユーザーが演じる人物ページのidです。あなたはほかの登場人物と情景を担当します。pagesは設定集、[[語句]]は同じ世界のページへの参照です。本文にはリンク記法やidを出しません。開幕はsituationから始めます。timeline.summaryは最新の状況、notesはユーザーのメモです。訂正と現在有効な規則を過去の描写より優先し、時間経過と各人物の知識を守ります。その後は直前の入力に反応し、重要な行動や決断を代行せず、その直前で止めてください。本文は毎回120〜250字程度、自然な台詞と地の文にします。選択肢・見出し・解説は不要です。\n",
         ) + CLOCK_GUIDE
             + RECORD_GUIDE,
-        input: vec![StoryMessage::user(format!(
-            "次の設定で最初の場面を描いてください。\n{}",
-            world.context()?
-        ))],
-    })
+        input: vec![StoryMessage::user(context)],
+    }
 }

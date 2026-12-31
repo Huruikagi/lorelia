@@ -1,6 +1,6 @@
 use super::{
-    Generation, Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, StoryStore,
-    TURN_LIMIT, World, world,
+    Generation, Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, StoryStore, World,
+    memory,
 };
 use rusqlite::params;
 use std::sync::Arc;
@@ -16,10 +16,11 @@ enum Operation {
 
 #[derive(Debug, uniffi::Object)]
 pub struct PendingTurn {
-    revision: String,
+    pub(crate) revision: String,
     request: Generation,
     operation: Operation,
-    base: World,
+    pub(crate) base: World,
+    pub(crate) prior: Option<u32>,
 }
 
 #[uniffi::export]
@@ -40,19 +41,9 @@ impl StoryStore {
 }
 
 impl StorySnapshot {
-    fn scene_request(&self) -> Result<Generation> {
-        let mut request = world::scene(self.world.as_ref().ok_or(StoryError::WrongStage)?)?;
-        if let Some(opening) = &self.opening {
-            request.input.push(StoryMessage {
-                role: "assistant".into(),
-                content: opening.clone(),
-            });
-        }
-        Ok(request)
-    }
-
     fn pending(self, request: Generation, operation: Operation) -> Result<Arc<PendingTurn>> {
         Ok(Arc::new(PendingTurn {
+            prior: self.opening.as_ref().map(|_| self.turn_count),
             base: self.world.ok_or(StoryError::WrongStage)?,
             revision: self.revision,
             request,
@@ -68,7 +59,7 @@ impl StoryStore {
         if state.opening.is_some() {
             return Err(StoryError::WrongStage);
         }
-        let request = state.scene_request()?;
+        let request = self.compose(&state, None)?;
         state.pending(request, Operation::Opening)
     }
 
@@ -77,16 +68,11 @@ impl StoryStore {
         if prompt.is_empty() {
             return Err(StoryError::Empty);
         }
-        let mut state = self.checked(&revision)?;
+        let state = self.checked(&revision)?;
         if state.opening.is_none() {
             return Err(StoryError::WrongStage);
         }
-        if state.messages.len() / 2 >= TURN_LIMIT as usize {
-            return Err(StoryError::Limit);
-        }
-        let mut request = state.scene_request()?;
-        request.input.append(&mut state.messages);
-        request.input.push(StoryMessage::user(prompt.into()));
+        let request = self.compose(&state, Some(prompt))?;
         state.pending(request, Operation::Append(prompt.into()))
     }
 
@@ -95,16 +81,17 @@ impl StoryStore {
         if state.opening.is_none() {
             return Err(StoryError::WrongStage);
         }
-        let frame = self.record_at(revision, (state.messages.len() / 2) as u32)?;
+        let frame = self.record_at(revision, state.turn_count)?;
         state.world = Some(frame.for_rewrite(state.world.take().ok_or(StoryError::WrongStage)?)?);
         if state.messages.is_empty() {
             state.opening = None;
-            let request = state.scene_request()?;
+            let request = self.compose(&state, None)?;
             return state.pending(request, Operation::Opening);
         }
-        let mut request = state.scene_request()?;
         state.messages.pop();
-        request.input.append(&mut state.messages);
+        let prompt = state.messages.pop().ok_or(StoryError::Storage)?;
+        state.turn_count -= 1;
+        let request = self.compose(&state, Some(&prompt.content))?;
         state.pending(request, Operation::Rewrite)
     }
 
@@ -113,9 +100,9 @@ impl StoryStore {
         if state.opening.is_none() {
             return Err(StoryError::WrongStage);
         }
-        let mut request = state.scene_request()?;
+        let mut request = self.compose(&state, None)?;
         request.instructions = "日本語の対話型物語でユーザーが演じるplayerの次の台詞や行動を提案します。物語の続きを書いたり行動の結果を決めたりしません。状況と口調に合う、目的や展開が異なる候補を3つ、各80字以内で返してください。説明や見出し、番号は付けず、出力は文字列3つのJSON配列だけにします。".into();
-        request.input.extend(state.messages);
+        request.instructions.push_str(memory::EVIDENCE);
         request.input.push(StoryMessage::user(
             "この場面で私が言う台詞や取る行動の候補をください。".into(),
         ));
@@ -127,8 +114,8 @@ impl StoryStore {
         pending: Arc<PendingTurn>,
         response: String,
     ) -> Result<StorySnapshot> {
-        let (reply, frame) = SceneRecord::from_response(&pending.base, &response)?;
-        self.save_scene(pending, reply, frame)
+        let (reply, frame, recap) = SceneRecord::from_response(&pending.base, &response)?;
+        self.save_scene(pending, reply, frame, recap)
     }
 }
 
@@ -138,39 +125,50 @@ impl StoryStore {
         pending: Arc<PendingTurn>,
         reply: String,
         frame: SceneRecord,
+        recap: String,
     ) -> Result<StorySnapshot> {
         if reply.trim().is_empty() {
             return Err(StoryError::Empty);
         }
-        let data = serde_json::to_string(&frame).map_err(|_| StoryError::Storage)?;
+        let raw = serde_json::to_vec(&frame).map_err(|_| StoryError::Storage)?;
+        let data = miniz_oxide::deflate::compress_to_vec(&raw, 3);
         let world = frame.after.encode()?;
         self.change(&pending.revision, |tx, state| {
             let book = state.world_id.as_ref().ok_or(StoryError::WrongStage)?;
-            let count = (state.messages.len() / 2) as i64;
-            match &pending.operation {
-                Operation::Opening => {
-                    tx.execute(
-                        "UPDATE books SET opening=?1,opening_world=?3 WHERE id=?2",
-                        params![reply, book, data],
-                    )?;
-                }
-                Operation::Append(prompt) => {
-                    tx.execute(
-                        "INSERT INTO turns VALUES(?1,?2,?3,?4,?5)",
-                        params![book, count + 1, prompt, reply, data],
-                    )?;
-                }
-                Operation::Rewrite => {
-                    if tx.execute(
-                        "UPDATE turns SET reply=?1,context=?4
-                         WHERE book=?2 AND ordinal=?3",
-                        params![reply, book, count, data],
-                    )? != 1
-                    {
-                        return Err(StoryError::Conflict);
-                    }
-                }
+            let (ordinal, prompt) = match &pending.operation {
+                Operation::Opening => (0, ""),
+                Operation::Append(prompt) => (
+                    state.turn_count.checked_add(1).ok_or(StoryError::Storage)?,
+                    prompt.as_str(),
+                ),
+                Operation::Rewrite => (
+                    state.turn_count,
+                    state
+                        .messages
+                        .iter()
+                        .rev()
+                        .nth(1)
+                        .ok_or(StoryError::Storage)?
+                        .content
+                        .as_str(),
+                ),
+            };
+            if !matches!(pending.operation, Operation::Append(_)) {
+                tx.execute(
+                    "DELETE FROM turns WHERE book=?1 AND ordinal=?2",
+                    params![book, ordinal],
+                )?;
             }
+            tx.execute(
+                "INSERT INTO scenes(book,prompt,reply,recap) VALUES(?1,?2,?3,?4)",
+                params![book, prompt, reply, recap],
+            )?;
+            let scene = tx.last_insert_rowid();
+            tx.execute("INSERT INTO frames VALUES(?1,?2)", params![scene, data])?;
+            tx.execute(
+                "INSERT INTO turns VALUES(?1,?2,?3)",
+                params![book, ordinal, scene],
+            )?;
             tx.execute(
                 "UPDATE books SET world=?2,modified=unixepoch() WHERE id=?1",
                 params![book, world],
@@ -184,17 +182,18 @@ impl StoryStore {
 #[cfg(test)]
 impl StoryStore {
     pub(crate) fn commit(&self, pending: Arc<PendingTurn>, reply: String) -> Result<StorySnapshot> {
+        let recap = reply.chars().take(120).collect();
         let frame = SceneRecord {
             before: pending.base.clone(),
             after: pending.base.clone(),
         };
-        self.save_scene(pending, reply, frame)
+        self.save_scene(pending, reply, frame, recap)
     }
 }
 
 #[uniffi::export]
 pub fn parse_suggestions(text: String) -> Result<Vec<String>> {
-    let raw = world::json_body(&text).map_err(|_| StoryError::InvalidSuggestions)?;
+    let raw = super::world::json_body(&text).map_err(|_| StoryError::InvalidSuggestions)?;
     let values: Vec<String> =
         serde_json::from_str(raw).map_err(|_| StoryError::InvalidSuggestions)?;
     let mut choices = vec![];

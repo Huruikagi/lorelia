@@ -1,5 +1,5 @@
 use super::{
-    Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, TURN_LIMIT, World, bind_wiki,
+    DISPLAY_TURNS, Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, World, bind_wiki,
 };
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -31,8 +31,12 @@ impl StoryStore {
     }
 
     fn read(db: &Connection) -> Result<StorySnapshot> {
-        let (revision, world_id, data, opening) = db.query_row(
-            "SELECT revision,active,world,opening FROM library LEFT JOIN books ON active=books.id",
+        let (revision, world_id, data, opening, turn_count) = db.query_row(
+            "SELECT revision,active,world,scenes.reply,
+            coalesce((SELECT max(ordinal) FROM turns WHERE book=active),0)
+            FROM library LEFT JOIN books ON active=books.id
+            LEFT JOIN turns ON turns.book=active AND ordinal=0
+            LEFT JOIN scenes ON scenes.id=turns.scene",
             [],
             |r| {
                 Ok((
@@ -40,6 +44,7 @@ impl StoryStore {
                     r.get::<_, Option<String>>(1)?,
                     r.get::<_, Option<String>>(2)?,
                     r.get::<_, Option<String>>(3)?,
+                    r.get::<_, u32>(4)?,
                 ))
             },
         )?;
@@ -47,12 +52,12 @@ impl StoryStore {
             .map(World::decode)
             .transpose()
             .map_err(|_| StoryError::Storage)?;
-        let mut query =
-            db.prepare("SELECT ordinal,prompt,reply FROM turns WHERE book=?1 ORDER BY ordinal")?;
-        let mut rows = query.query([&world_id])?;
+        let start = turn_count.saturating_sub(DISPLAY_TURNS);
+        let mut query = db.prepare("SELECT ordinal,prompt,reply FROM turns JOIN scenes ON scenes.id=turns.scene WHERE turns.book=?1 AND ordinal>?2 ORDER BY ordinal")?;
+        let mut rows = query.query(params![world_id, start])?;
         let mut messages = Vec::new();
         while let Some(row) = rows.next()? {
-            if row.get::<_, i64>(0)? != (messages.len() / 2 + 1) as i64 {
+            if row.get::<_, i64>(0)? != i64::from(start) + (messages.len() / 2 + 1) as i64 {
                 return Err(StoryError::Storage);
             }
             messages.push(StoryMessage::user(row.get(1)?));
@@ -67,7 +72,7 @@ impl StoryStore {
             world,
             opening,
             messages,
-            turn_limit: TURN_LIMIT,
+            turn_count,
         })
     }
 
@@ -138,16 +143,22 @@ impl StoryStore {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
         match version {
-            0..=4 => {
+            0..=5 => {
                 if version >= 3 {
-                    tx.execute_batch("DROP TABLE checkpoints; DROP TABLE turns; DROP TABLE library; DROP TABLE books;")?;
+                    tx.execute_batch(
+                        "DROP TRIGGER IF EXISTS discard_turn;
+                        DROP TRIGGER IF EXISTS discard_saved_turn;
+                        DROP TABLE IF EXISTS saved_turns; DROP TABLE IF EXISTS frames;
+                        DROP TABLE checkpoints; DROP TABLE turns; DROP TABLE IF EXISTS scenes;
+                        DROP TABLE library; DROP TABLE books;",
+                    )?;
                 } else if version != 0 {
                     tx.execute_batch("DROP TABLE turns; DROP TABLE story;")?;
                 }
                 tx.execute_batch(include_str!("schema.sql"))?;
                 tx.execute("INSERT INTO library(slot,revision) VALUES(1,?1)", [uid()])?;
             }
-            5 => {}
+            6 => {}
             _ => return Err(StoryError::Unsupported),
         }
         tx.commit()?;
@@ -165,9 +176,9 @@ impl StoryStore {
     pub fn books(&self) -> Result<Vec<LibraryItem>> {
         self.list(
             "SELECT id,world,NULL,
-                    coalesce((SELECT reply FROM turns WHERE book=b.id
-                              ORDER BY ordinal DESC LIMIT 1),opening),
-                    opening IS NOT NULL,(SELECT count(*) FROM turns WHERE book=b.id),modified
+                    (SELECT reply FROM turns t JOIN scenes s ON s.id=t.scene WHERE t.book=b.id ORDER BY ordinal DESC LIMIT 1),
+                    EXISTS(SELECT 1 FROM turns WHERE book=b.id),
+                    coalesce((SELECT max(ordinal) FROM turns WHERE book=b.id),0),modified
              FROM books b ORDER BY modified DESC,rowid DESC",
             None,
         )
@@ -203,7 +214,7 @@ impl StoryStore {
             if let Some(id) = &state.world_id {
                 tx.execute(
                     "UPDATE books SET world=?1,
-                     initial=CASE WHEN opening IS NULL THEN ?1 ELSE initial END,
+                     initial=CASE WHEN NOT EXISTS(SELECT 1 FROM turns WHERE book=?2) THEN ?1 ELSE initial END,
                      modified=unixepoch() WHERE id=?2",
                     params![world.encode()?, id],
                 )?;
@@ -222,17 +233,16 @@ impl StoryStore {
         let db = self.lock()?;
         let data = db
             .query_row(
-                "SELECT CASE WHEN ?1=0 THEN opening_world ELSE context END
-             FROM library JOIN books ON active=books.id
-             LEFT JOIN turns ON turns.book=active AND ordinal=?1
-             WHERE revision=?2",
+                "SELECT payload FROM library JOIN turns ON turns.book=active
+             JOIN frames ON frames.scene=turns.scene WHERE ordinal=?1 AND revision=?2",
                 params![turn, revision],
-                |row| row.get::<_, Option<String>>(0),
+                |row| row.get::<_, Vec<u8>>(0),
             )
             .optional()?
-            .flatten()
             .ok_or(StoryError::Conflict)?;
-        serde_json::from_str(&data).map_err(|_| StoryError::Storage)
+        let raw =
+            miniz_oxide::inflate::decompress_to_vec(&data).map_err(|_| StoryError::Storage)?;
+        serde_json::from_slice(&raw).map_err(|_| StoryError::Storage)
     }
 
     pub fn checkpoints(&self, book: String) -> Result<Vec<LibraryItem>> {
@@ -250,26 +260,16 @@ impl StoryStore {
             if name.is_empty() {
                 return Err(StoryError::Empty);
             }
-            let data = serde_json::to_string(&state.messages).map_err(|_| StoryError::Storage)?;
-            let mut query = tx.prepare(
-                "SELECT opening_world AS frame,0 AS n FROM books WHERE id=?1
-                 UNION ALL SELECT context,ordinal FROM turns WHERE book=?1 ORDER BY n"
-            )?;
-            let frames = query.query_map([&state.world_id], |row| row.get::<_, String>(0))?
-                .collect::<rusqlite::Result<Vec<_>>>()?;
-            let frames = serde_json::to_string(&frames).map_err(|_| StoryError::Storage)?;
             let preview = state.messages.last().map_or(opening, |m| &m.content);
+            let slot = uid();
             tx.execute(
-                "INSERT INTO checkpoints(id,book,name,world,opening,history,turn_count,preview,frames)
-                SELECT ?1,id,?2,world,opening,?3,?4,?5,?7 FROM books WHERE id=?6",
-                params![
-                    uid(),
-                    name,
-                    data,
-                    (state.messages.len() / 2) as i64,
-                    preview,
-                    state.world_id, frames
-                ],
+                "INSERT INTO checkpoints(id,book,name,world,turn_count,preview)
+                SELECT ?1,id,?2,world,?3,?4 FROM books WHERE id=?5",
+                params![slot, name, state.turn_count, preview, state.world_id],
+            )?;
+            tx.execute(
+                "INSERT INTO saved_turns SELECT ?1,ordinal,scene FROM turns WHERE book=?2",
+                params![slot, state.world_id],
             )?;
             Ok(())
         })
@@ -278,34 +278,25 @@ impl StoryStore {
     pub fn restore(&self, revision: String, id: String) -> Result<StorySnapshot> {
         self.change(&revision, |tx, state| {
             let book = state.world_id.as_ref().ok_or(StoryError::WrongStage)?;
-            let (world, opening, data, frames): (String, String, String, String) = tx
+            let (world, count): (String, u32) = tx
                 .query_row(
-                    "SELECT world,opening,history,frames FROM checkpoints WHERE id=?1 AND book=?2",
+                    "SELECT world,turn_count FROM checkpoints WHERE id=?1 AND book=?2",
                     params![id, book],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?
                 .ok_or(StoryError::Conflict)?;
-            let messages: Vec<StoryMessage> =
-                serde_json::from_str(&data).map_err(|_| StoryError::Storage)?;
-            let (turns, remainder) = messages.as_chunks::<2>();
-            let frames:Vec<String>=serde_json::from_str(&frames).map_err(|_|StoryError::Storage)?;
-            if !remainder.is_empty() || frames.len()!=turns.len()+1 {
-                return Err(StoryError::Storage);
-            }
             tx.execute(
-                "UPDATE books SET world=?1,opening=?2,opening_world=?4,modified=unixepoch() WHERE id=?3",
-                params![world, opening, book, frames[0]],
+                "UPDATE books SET world=?1,modified=unixepoch() WHERE id=?2",
+                params![world, book],
             )?;
             tx.execute("DELETE FROM turns WHERE book=?1", [book])?;
-            for (i, [prompt, reply]) in turns.iter().enumerate() {
-                if prompt.role != "user" || reply.role != "assistant" {
-                    return Err(StoryError::Storage);
-                }
-                tx.execute(
-                    "INSERT INTO turns VALUES(?1,?2,?3,?4,?5)",
-                    params![book, i as i64 + 1, prompt.content, reply.content, frames[i+1]],
-                )?;
+            let restored = tx.execute(
+                "INSERT INTO turns SELECT ?1,ordinal,scene FROM saved_turns WHERE slot=?2",
+                params![book, id],
+            )?;
+            if restored != count as usize + 1 {
+                return Err(StoryError::Storage);
             }
             Ok(())
         })

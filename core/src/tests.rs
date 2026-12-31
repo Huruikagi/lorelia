@@ -108,18 +108,20 @@ fn failed_write_rolls_back_and_allows_retry() {
 }
 
 #[test]
-fn limit_survives_relaunch_and_unknown_schema_is_not_overwritten() {
+fn long_story_survives_relaunch_and_unknown_schema_is_not_overwritten() {
     let dir = tempfile::tempdir().unwrap();
     let db = started(&dir);
     let mut state = db.snapshot().unwrap();
-    for _ in 0..state.turn_limit {
+    for _ in 0..32 {
         let turn = db.prepare(state.revision, "進む".into()).unwrap();
         state = db.commit(turn, "続く".into()).unwrap();
     }
-    assert!(matches!(
-        open(&dir).prepare(state.revision.clone(), "超過".into()),
-        Err(StoryError::Limit)
-    ));
+    assert_eq!(state.turn_count, 32);
+    assert_eq!(state.messages.len(), DISPLAY_TURNS as usize * 2);
+    assert_eq!(open(&dir).snapshot().unwrap(), state);
+    open(&dir)
+        .prepare(state.revision.clone(), "続行".into())
+        .unwrap();
     db.lock()
         .unwrap()
         .execute_batch("PRAGMA user_version=999")
@@ -590,7 +592,7 @@ fn wiki_rejects_invalid_roles_and_duplicate_ids() {
 
 #[test]
 fn older_libraries_reset_once() {
-    for version in [3, 4] {
+    for version in [3, 4, 5] {
         let dir = tempfile::tempdir().unwrap();
         let db = open(&dir);
         let book = db

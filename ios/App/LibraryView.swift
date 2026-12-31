@@ -10,7 +10,7 @@ struct LibraryView: View {
     @State private var target = ""
 
     private var fallback: String {
-        "\(book.story.map { $0.messages.count / 2 } ?? 0)往復目"
+        "\(book.story?.turnCount ?? 0)往復目"
     }
 
     var body: some View {

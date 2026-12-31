@@ -7,6 +7,14 @@ struct StoryPage: View {
     @FocusState private var typing: Bool
     @State private var confirmRewrite = false
     @State private var archive: SceneRecord?
+    @State private var history = false
+    private var skipped: Int { Int(story.turnCount) - story.messages.count / 2 }
+
+    private var historyButton: some View {
+        Button { typing = false; history = true } label: {
+            Label("履歴", systemImage: "clock.arrow.circlepath")
+        }.disabled(book.busy)
+    }
 
     private func settings(_ turn: Int) -> some View {
         Button {
@@ -29,6 +37,9 @@ struct StoryPage: View {
             transcript
             composer
         }
+        .sheet(isPresented: $history) {
+            if let local = book.local { HistoryView(book: book, local: local, story: story) }
+        }
         .sheet(isPresented: Binding(get: { archive != nil }, set: { if !$0 { archive = nil } })) {
             if let archive { WikiBrowser(book: book, record: archive) }
         }
@@ -39,9 +50,15 @@ struct StoryPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Text(story.world?.title ?? "").font(.title.bold())
-                    VStack(alignment: .leading, spacing: 8) {
-                        prose(opening)
-                        settings(0)
+                    if skipped == 0 {
+                        VStack(alignment: .leading, spacing: 8) {
+                            prose(opening)
+                            settings(0)
+                        }
+                    } else {
+                        Button("以前の場面を履歴で読み返す") { history = true }
+                            .disabled(book.busy).font(.callout)
+                        Divider()
                     }
                     ForEach(story.messages.indices, id: \.self) { i in
                         let line = story.messages[i]
@@ -52,7 +69,7 @@ struct StoryPage: View {
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
                                 prose(line.content)
-                                settings((i+1)/2)
+                                settings(skipped + (i+1)/2)
                             }
                         }
                     }
@@ -69,7 +86,7 @@ struct StoryPage: View {
                     HStack {
                         Label("オートセーブ済み", systemImage: "checkmark.circle")
                         Spacer()
-                        Text("\(story.messages.count / 2) / \(story.turnLimit) 往復")
+                        Text("\(story.turnCount) 往復")
                     }.font(.footnote).foregroundStyle(Color.pine).id("end")
                 }.padding(20)
             }
@@ -89,31 +106,27 @@ struct StoryPage: View {
             }
             GenerationControls(book: book)
             HStack {
-                if story.messages.count / 2 < Int(story.turnLimit) {
-                    Button { typing = false; book.suggest() } label: {
-                        Label("候補を見る", systemImage: "lightbulb")
-                    }
-                }
+                historyButton
+                Spacer()
+                Button { typing = false; book.suggest() } label: {
+                    Label("候補を見る", systemImage: "lightbulb")
+                }.disabled(!book.canGenerate)
                 Spacer()
                 Button { confirmRewrite = true } label: {
                     Label("再生成", systemImage: "arrow.clockwise")
-                }.confirmationDialog("直前の応答を生成し直しますか？ 成功すると元の本文と自動更新した設定が置き換わります。", isPresented: $confirmRewrite, titleVisibility: .visible) {
+                }.disabled(!book.canGenerate).confirmationDialog("直前の応答を生成し直しますか？ 成功すると元の本文と自動更新した設定が置き換わります。", isPresented: $confirmRewrite, titleVisibility: .visible) {
                     Button("再生成する") { typing = false; book.play(rewrite: true) }
                 }
-            }.font(.subheadline).disabled(!book.canGenerate)
-            if story.messages.count / 2 < Int(story.turnLimit) {
-                HStack(alignment: .bottom) {
-                    TextField("あなたの台詞や行動", text: $book.draft, axis: .vertical)
-                        .lineLimit(1...5).focused($typing).textFieldStyle(.roundedBorder)
-                    Button { typing = false; book.play() } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
-                    }.accessibilityLabel("送信")
-                        .disabled(!book.canGenerate || book.draft.trimmed.isEmpty || book.draft.count > 2000)
-                }
-                if book.draft.count > 2000 { Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(.red) }
-            } else {
-                Text("試作版の上限です。セーブした場面のロードや設定のコピーができます。").font(.footnote)
+            }.font(.subheadline)
+            HStack(alignment: .bottom) {
+                TextField("あなたの台詞や行動", text: $book.draft, axis: .vertical)
+                    .lineLimit(1...5).focused($typing).textFieldStyle(.roundedBorder)
+                Button { typing = false; book.play() } label: {
+                    Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
+                }.accessibilityLabel("送信")
+                    .disabled(!book.canGenerate || book.draft.trimmed.isEmpty || book.draft.count > 2000)
             }
+            if book.draft.count > 2000 { Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(.red) }
         }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).disabled(book.busy)
     }
 }

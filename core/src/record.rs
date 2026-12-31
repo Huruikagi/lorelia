@@ -8,7 +8,7 @@ pub(crate) const RECORD_GUIDE: &str = r#"
 場面中に時間を進めた場合、描写する各時点の規則を適用します。施行時刻より前はprevious、施行時刻以降はnext。同じ規則では施行済みのうち最新を使います。決まっただけでは先取りしません。
 通常の返答は最初に本文を書き、その直後に必ず改行して次の形式の記録を1つだけ付けます。本文中に区切り記号を使いません。
 【記録】
-{"at":"0001-03-31 18:10","summary":"現在地・同行者・未解決の約束などを短くまとめた最新の状況","entries":[],"rules":[]}
+{"at":"0001-03-31 18:10","summary":"現在地・同行者・未解決の約束などを短くまとめた最新の状況","recap":"今回新たに起きた出来事。誰が誰に何を言い、何を決めたかを100字以内で記す","entries":[],"rules":[]}
 atは今回の末尾での作中日時。summaryは未解決の事柄も引き継ぎます。notesは本人専用のメモです。発言・噂をどう扱うかは文脈を考慮し、ユーザーの入力と今回の描写で判明した場所、人物、関係、世界の前提を設定集へ反映します。
 entriesには変化した見出しだけを {"page":"ページ名","category":"人物","heading":"人間関係","body":"その見出しの更新後の全文"} の形式で記録。既存の情報や[[リンク]]を失わず、該当するページや見出しがなければ新設できます。同名ページが複数あるときはidも指定。変更不要なら空配列。rulesは今回新たに決まった変更のみ。まだ施行されていない規則を現行の設定として書き換えません。どの形式例も作中の事実ではありません。
 "#;
@@ -29,6 +29,8 @@ struct Entry {
 struct Changes {
     at: String,
     summary: String,
+    #[serde(default)]
+    recap: String,
     entries: Vec<Entry>,
     rules: Vec<RuleChange>,
 }
@@ -42,6 +44,10 @@ pub struct SceneRecord {
 // Never show metadata or part of the separator while the reply is streaming.
 #[uniffi::export]
 pub fn visible_scene(text: String) -> String {
+    let start = text.trim_start();
+    if start.starts_with("【検索】") || "【検索】".starts_with(start) {
+        return String::new();
+    }
     if let Some((body, _)) = text.split_once(MARKER) {
         return body.trim_end().into();
     }
@@ -103,7 +109,7 @@ fn update_section(
 }
 
 impl SceneRecord {
-    pub(crate) fn from_response(before: &World, response: &str) -> Result<(String, Self)> {
+    pub(crate) fn from_response(before: &World, response: &str) -> Result<(String, Self, String)> {
         if response.trim().is_empty() {
             return Err(StoryError::Empty);
         }
@@ -111,7 +117,7 @@ impl SceneRecord {
             .split_once(MARKER)
             .ok_or(StoryError::InvalidRecord)?;
         let body = body.trim();
-        if body.is_empty() || body.starts_with("【確認】") {
+        if body.is_empty() || body.starts_with("【確認】") || body.starts_with("【検索】") {
             return Err(StoryError::InvalidRecord);
         }
         let json = world::json_body(metadata).map_err(|_| StoryError::InvalidRecord)?;
@@ -123,6 +129,14 @@ impl SceneRecord {
         {
             return Err(StoryError::InvalidRecord);
         }
+        let recap = if changes.recap.trim().is_empty() {
+            changes.summary.trim()
+        } else {
+            changes.recap.trim()
+        }
+        .chars()
+        .take(240)
+        .collect();
         let mut after = before.clone();
         after.timeline.at = changes.at;
         after.timeline.summary = changes.summary;
@@ -143,6 +157,7 @@ impl SceneRecord {
                 before: before.clone(),
                 after,
             },
+            recap,
         ))
     }
 

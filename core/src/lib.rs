@@ -2,12 +2,14 @@
 use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
+mod memory;
 mod play;
 mod record;
 mod storage;
 mod timeline;
 mod wiki;
 mod world;
+pub use memory::*;
 pub use play::*;
 pub use record::*;
 pub use storage::*;
@@ -15,7 +17,7 @@ pub use timeline::*;
 pub use wiki::*;
 pub use world::*;
 
-const TURN_LIMIT: u32 = 10;
+const DISPLAY_TURNS: u32 = 20;
 
 #[derive(Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]
 pub enum StoryError {
@@ -27,8 +29,6 @@ pub enum StoryError {
     Conflict,
     #[error("A turn requires a nonempty input and reply")]
     Empty,
-    #[error("Turn limit reached")]
-    Limit,
     #[error("Invalid world settings")]
     InvalidWorld,
     #[error("This action is unavailable at this stage")]
@@ -69,9 +69,11 @@ pub struct StorySnapshot {
     pub world: Option<World>,
     pub opening: Option<String>,
     pub messages: Vec<StoryMessage>,
-    pub turn_limit: u32,
+    pub turn_count: u32,
 }
 
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]

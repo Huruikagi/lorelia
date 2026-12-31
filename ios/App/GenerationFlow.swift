@@ -103,7 +103,15 @@ extension Book {
             }
             let turn = try await local.prepare(state, text: opening ? nil : text, rewrite: rewrite)
             let request = directScene(request: turn.request(), acting: self.acting, mismatch: self.mismatch)
-            let response = try await self.generate(request, showText: true)
+            var response = try await self.generate(request, showText: true)
+            if response.text.trimmed.hasPrefix("【検索】") {
+                self.generating = true
+                self.stage = "過去の場面と設定を検索中"
+                let found = try await local.lookup(turn, response: response.text)
+                self.stage = "記録を確かめて続きを生成中"
+                let followUp = directScene(request: found, acting: self.acting, mismatch: self.mismatch)
+                response = try await self.generate(followUp, showText: true)
+            }
             if self.mismatch == .ask, request.input.count > 1,
                let clarification = Self.clarification(visibleScene(text: response.text)) {
                 self.question = clarification

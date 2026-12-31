@@ -30,6 +30,16 @@ actor LocalStory {
         try database().snapshot()
     }
 
+    func history(_ state: StorySnapshot, through: UInt32, query: String = "") throws -> [HistoryScene] {
+        try Task.checkCancellation()
+        return try database().history(revision: state.revision, through: through, query: query)
+    }
+
+    func lookup(_ turn: PendingTurn, response: String) throws -> Generation {
+        try Task.checkCancellation()
+        return try database().lookup(pending: turn, response: response)
+    }
+
     func archive(_ state: StorySnapshot, turn: UInt32) throws -> SceneRecord {
         try database().recordAt(revision: state.revision, turn: turn)
     }

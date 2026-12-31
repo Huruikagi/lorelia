@@ -100,7 +100,6 @@ final class Book: ObservableObject {
                     case .InvalidWorld: self.error = "設定を読み取れません。題名、舞台、あなたの役、最初の状況と各ページの入力を確認してください。"
                     case .Conflict: self.error = "物語が更新されました。アプリを開き直してください。"
                     case .Unsupported: self.error = "この保存形式に対応していません。アプリを更新してください。"
-                    case .Limit: self.error = "この試作の往復上限に達しました。"
                     case .Empty: self.error = "空の文章は保存できません。"
                     case .Storage: self.error = "物語を読み書きできません。端末の空き容量を確認してください。"
                     }
