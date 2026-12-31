@@ -8,6 +8,18 @@ struct StoryPage: View {
     @State private var confirmRewrite = false
     @State private var archive: SceneRecord?
     @State private var history = false
+    @State private var recap = false
+    @State private var article: SceneArticle?
+    @AppStorage(DisplayKey.terms) private var terms = true
+    @State private var links = TranscriptLinks()
+    private var linkRevision: String? { terms ? story.revision : nil }
+
+    private func line(_ index: Int, _ text: String, player: Bool = false) -> some View {
+        if links.revision == linkRevision, let linked = links.lines[index] {
+            return StoryText(linked, player: player)
+        }
+        return StoryText(text, player: player)
+    }
     @State private var visibleMessage: Int?
     @State private var didPosition = false
     @State private var readingAnchor: Int?
@@ -37,6 +49,15 @@ struct StoryPage: View {
             transcript
             composer
         }
+        .task(id: linkRevision) {
+            links = TranscriptLinks()
+            guard terms, let local = book.local else { return }
+            if let result = try? await local.termLinks(story), !Task.isCancelled { links = result }
+        }
+        .sheet(item: $article) { item in ArticleSheet(item: item) }
+        .sheet(isPresented: $recap) {
+            if let local = book.local { RecapSheet(book: book, local: local, story: story) }
+        }
         .sheet(isPresented: $history) {
             if let local = book.local { HistoryView(book: book, local: local, story: story) }
         }
@@ -52,7 +73,7 @@ struct StoryPage: View {
                     Text(story.world?.title ?? "").font(.title.bold())
                     if skipped == 0 {
                         VStack(alignment: .leading, spacing: 8) {
-                            StoryText(opening)
+                            line(-1, opening)
                             settings(0)
                         }.id(-1)
                     } else {
@@ -63,10 +84,10 @@ struct StoryPage: View {
                     ForEach(story.messages.indices, id: \.self) { i in
                         let line = story.messages[i]
                         if line.role == "user" {
-                            StoryText(line.content, player: true).id(i)
+                            self.line(i, line.content, player: true).id(i)
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
-                                StoryText(line.content)
+                                self.line(i, line.content)
                                 settings(skipped + (i+1)/2)
                             }.id(i)
                         }
@@ -86,7 +107,7 @@ struct StoryPage: View {
                             DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
                         }
                         if let clock = story.world?.timeline, !clock.at.isEmpty {
-                            Label(clock.date(clock.at), systemImage: "clock").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                            CurrentSituation(clock: clock)
                         }
                         HStack {
                             Label("オートセーブ済み", systemImage: "checkmark.circle")
@@ -96,6 +117,19 @@ struct StoryPage: View {
                     }
                 }.scrollTargetLayout().padding(20)
             }
+            .environment(\.openURL, OpenURLAction { url in
+                guard url.scheme == "lorelia", url.host == "scene", terms,
+                      links.revision == story.revision, !book.busy, let local = book.local,
+                      url.pathComponents.count == 3, let turn = UInt32(url.pathComponents[1])
+                else { return .discarded }
+                book.run("設定を読み込み中") {
+                    let world = try await local.archive(story, turn: turn).after
+                    if let page = world.page(url.lastPathComponent) {
+                        article = SceneArticle(world: world, page: page, turn: turn)
+                    }
+                }
+                return .handled
+            })
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition(id: $visibleMessage, anchor: .top)
             .onAppear {
@@ -128,6 +162,8 @@ struct StoryPage: View {
             GenerationControls(book: book)
             HStack {
                 historyButton
+                Spacer()
+                Button("あらすじ") { typing = false; recap = true }.disabled(book.busy)
                 Spacer()
                 Button { typing = false; book.suggest() } label: {
                     Label("候補を見る", systemImage: "lightbulb")

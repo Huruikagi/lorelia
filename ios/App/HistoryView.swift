@@ -103,7 +103,7 @@ struct HistoryRow: View {
     }
 }
 
-private struct SceneReader: View {
+struct SceneReader: View {
     @ObservedObject var book: Book
     let local: LocalStory
     let story: StorySnapshot

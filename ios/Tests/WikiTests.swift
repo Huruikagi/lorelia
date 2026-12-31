@@ -90,6 +90,31 @@ final class WikiTests: XCTestCase {
         return state
     }
 
+    func testTermLinksRespectOverlapsAmbiguityAndOriginalText() throws {
+        let world = try sample()
+        var guardPage = world.pages[1]
+        guardPage.id = UUID().uuidString
+        guardPage.title = "北門警備隊"
+        let text = "🌙北門警備隊と北門警備隊。北門とミナ、北門。"
+        let linked = TranscriptLinks.annotate(text, pages: world.pages + [guardPage, world.pages[0]], turn: 4)
+        XCTAssertEqual(String(linked.characters), text)
+        XCTAssertEqual(linked.runs.compactMap { $0.link?.path }, ["/4/" + guardPage.id, "/4/" + world.pages[1].id])
+    }
+
+    func testOpeningUsesArchivedNamesAndRecap() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "archive", root: root)
+        let state = try await longStory(local, turns: 0)
+        var renamed = try XCTUnwrap(state.world)
+        renamed.pages[1].title = "旧門"
+        let edited = try await local.save(state, world: renamed)
+        let links = try await local.termLinks(edited)
+        let recap = try await local.recentScenes(edited)
+        XCTAssertEqual(recap.map(\.turn), [0])
+        XCTAssertEqual(links.lines[-1]?.runs.compactMap { $0.link?.path }, ["/0/" + renamed.pages[1].id])
+    }
+
     func testSearchAndContinueLongStory() async throws {
         XCTAssertEqual(turnLabel(0), "冒頭")
         XCTAssertEqual(turnLabel(1), "ターン1")
@@ -100,6 +125,11 @@ final class WikiTests: XCTestCase {
         let state = try await longStory(local, turns: 35)
         XCTAssertEqual(state.turnCount, 35)
         XCTAssertEqual(state.messages.count, 40)
+        let recent = try await local.recentScenes(state)
+        XCTAssertEqual(recent.map(\.turn), [31, 32, 33, 34, 35])
+        let linked = try await local.termLinks(state)
+        XCTAssertNil(linked.lines[-1])
+        XCTAssertEqual(linked.lines[1]?.runs.compactMap { $0.link?.pathComponents[1] }, ["16"])
         let results = try await local.history(state, through: state.turnCount, query: "鐘が三度")
         XCTAssertEqual(results.map(\.turn), [1])
         let next = try await local.prepare(state, text: "合図を思い出す")
@@ -117,6 +147,7 @@ final class WikiTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let local = LocalStory(subject: "preview", root: root)
         let story = try await longStory(local, turns: 3)
+        book.local = local
         var world = try sample()
         let before = world
         var hero = world.pages[0]
@@ -158,6 +189,7 @@ final class WikiTests: XCTestCase {
             ("reading-dark", AnyView(transcript)),
             ("index-dark", AnyView(WikiBrowser(book: book))),
             ("progress", AnyView(GenerationProgress(book: book).tint(.pine).background(Color.paper))),
+            ("recap", AnyView(RecapSheet(book: book, local: local, story: story))),
             ("history", AnyView(HistoryView(book: book, local: local, story: story))),
             ("index", AnyView(WikiBrowser(book: book))),
             ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
@@ -188,7 +220,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if ["diagnostics", "time", "outgoing", "history"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if ["diagnostics", "time", "outgoing", "history", "recap"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
                 try await Task.sleep(for: .milliseconds(250))
                 XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")

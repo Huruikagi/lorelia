@@ -108,6 +108,7 @@ enum DisplayKey {
     static let theme = "display.theme"
     static let size = "display.size"
     static let gap = "display.gap"
+    static let terms = "display.terms"
 }
 
 // Each presentation has its own preferred color scheme. AppStorage keeps
@@ -130,13 +131,17 @@ extension View {
 }
 
 struct StoryText: View {
-    let text: String
+    let text: AttributedString
     var player = false
     @Environment(\.storyType) private var type
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
     @ScaledMetric(relativeTo: .callout) private var playerSize: CGFloat = 16
 
     init(_ text: String, player: Bool = false) {
+        self.init(AttributedString(text), player: player)
+    }
+
+    init(_ text: AttributedString, player: Bool = false) {
         self.text = text
         self.player = player
     }
@@ -162,6 +167,7 @@ struct DisplaySettings: View {
     @AppStorage(DisplayKey.theme) private var theme = ReadingTheme.system
     @AppStorage(DisplayKey.size) private var size = ReadingSize.standard
     @AppStorage(DisplayKey.gap) private var gap = ReadingGap.standard
+    @AppStorage(DisplayKey.terms) private var terms = true
     @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
@@ -188,11 +194,13 @@ struct DisplaySettings: View {
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
                 Text("文字サイズはiPhoneの設定を基準に調整します。本編と履歴の本文、あなたの台詞や行動に反映されます。この端末ではどの世界でも同じ設定で読めます。")
                     .font(.footnote).foregroundStyle(.secondary)
+                Toggle("本編の用語リンク", isOn: $terms)
                 Button("初期設定に戻す", systemImage: "arrow.counterclockwise") {
                     theme = .system
                     size = .standard
                     gap = .standard
-                }.disabled(theme == .system && size == .standard && gap == .standard)
+                    terms = true
+                }.disabled(theme == .system && size == .standard && gap == .standard && terms)
             }.padding(20)
         }
         .background(Color.paper)
