@@ -104,7 +104,7 @@ impl StoryStore {
         let mut input = Vec::new();
         let mut context = if let Some(opening) = &state.opening {
             let mut text = format!(
-                "続きを描きます。現在の設定と状況\n{settings}\n確定済み {} 往復。",
+                "続きを描きます。現在の設定と状況\n{settings}\n確定済みのターン数は{}。",
                 state.turn_count
             );
             let keep = state.messages.len().min(RECENT * 2);
@@ -364,7 +364,7 @@ fn past(
                 Ok((r.get::<_, u32>(0)?, r.get::<_, String>(1)?))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        out.push_str("\n直近の原文より前の場面要約（往復番号順）\n");
+        out.push_str("\n直近の原文より前の場面要約（ターン順）\n");
         out.push_str(&serde_json::to_string(&brief).map_err(|_| StoryError::Storage)?);
     }
     if terms.is_empty() {
@@ -404,7 +404,9 @@ fn past(
         scene.reply = excerpt(&scene.reply, terms, 700);
         scenes.push(scene);
     }
-    out.push_str("\n関連場面と前後の原文（turnは往復番号、0は冒頭。長文の省略は…、recapは要約）\n");
+    out.push_str(
+        "\n関連場面と前後の原文（turnはターン番号、0は冒頭。長文の省略は…、recapは要約）\n",
+    );
     out.push_str(&serde_json::to_string(&scenes).map_err(|_| StoryError::Storage)?);
     Ok(out)
 }

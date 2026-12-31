@@ -86,7 +86,7 @@ struct StoryPage: View {
                     HStack {
                         Label("オートセーブ済み", systemImage: "checkmark.circle")
                         Spacer()
-                        Text("\(story.turnCount) 往復")
+                        Text(turnLabel(story.turnCount))
                     }.font(.footnote).foregroundStyle(Color.pine).id("end")
                 }.padding(20)
             }

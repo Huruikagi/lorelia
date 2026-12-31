@@ -91,6 +91,9 @@ final class WikiTests: XCTestCase {
     }
 
     func testSearchAndContinueLongStory() async throws {
+        XCTAssertEqual(turnLabel(0), "冒頭")
+        XCTAssertEqual(turnLabel(1), "ターン1")
+        XCTAssertEqual(turnLabel(10001), "ターン10001")
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let local = LocalStory(subject: "long", root: root)

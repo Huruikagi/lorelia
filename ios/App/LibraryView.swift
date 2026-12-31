@@ -10,7 +10,7 @@ struct LibraryView: View {
     @State private var target = ""
 
     private var fallback: String {
-        "\(book.story?.turnCount ?? 0)往復目"
+        turnLabel(book.story?.turnCount ?? 0)
     }
 
     var body: some View {
@@ -75,7 +75,7 @@ struct LibraryView: View {
         let active = !saves && item.id == book.story?.worldId
         return VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text(item.started ? "\(item.turns)往復" : "本編開始前")
+                Text(item.started ? turnLabel(item.turns) : "本編開始前")
                 if active { Text("現在の世界").bold().foregroundStyle(Color.pine) }
                 Spacer()
                 Text(Date(timeIntervalSince1970: TimeInterval(item.modified)), format: .dateTime.month().day().hour().minute())

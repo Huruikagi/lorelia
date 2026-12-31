@@ -1,7 +1,7 @@
 import SwiftUI
 
-extension HistoryScene {
-    var position: String { turn == 0 ? "冒頭" : "第\(turn)往復" }
+func turnLabel(_ turn: UInt32) -> String {
+    turn == 0 ? "冒頭" : "ターン\(turn)"
 }
 
 struct HistoryView: View {
@@ -25,7 +25,7 @@ struct HistoryView: View {
                         }
                     }
                 } header: {
-                    Text("この世界の記録　\(story.turnCount) 往復")
+                    Text("現在　\(turnLabel(story.turnCount))")
                 }
                 if busy {
                     ProgressView().frame(maxWidth: .infinity)
@@ -97,7 +97,7 @@ struct HistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(scene.position).font(.caption.bold()).foregroundStyle(Color.pine)
+            Text(turnLabel(scene.turn)).font(.caption.bold()).foregroundStyle(Color.pine)
             Text(snippet).lineLimit(3).lineSpacing(4)
         }.padding(.vertical, 5)
     }
@@ -138,7 +138,7 @@ private struct SceneReader: View {
         }
         .id(turn)
         .background(Color.paper)
-        .navigationTitle(turn == 0 ? "冒頭" : "第\(turn)往復")
+        .navigationTitle(turnLabel(turn))
         .navigationBarTitleDisplayMode(.inline)
         .safeAreaInset(edge: .bottom) {
             HStack {
