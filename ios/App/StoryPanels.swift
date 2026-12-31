@@ -1,0 +1,119 @@
+import SwiftUI
+
+struct StoryPanel: View {
+    @ObservedObject var book: Book
+    let panel: Book.Panel
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                switch panel {
+                case .library: LibraryView(book: book, saves: false)
+                case .saves: LibraryView(book: book, saves: true)
+                case .preferences: PerformanceSettings(book: book)
+                case .suggestions:
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text(book.draft.trimmed.isEmpty ? "選んだ候補を下書きに入れます。送信前に編集できます。" : "選ぶと今の下書きを置き換えます。送信前に編集できます。")
+                                .font(.callout).foregroundStyle(.secondary)
+                            ForEach(book.suggestions, id: \.self) { suggestion in
+                                Button {
+                                    book.draft = suggestion
+                                    book.panel = nil
+                                } label: {
+                                    HStack {
+                                        Text(suggestion).multilineTextAlignment(.leading).foregroundStyle(.primary)
+                                        Spacer()
+                                        Image(systemName: "arrow.down.left")
+                                    }.padding().background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                }
+                            }
+                        }.padding(20)
+                    }.background(Color.paper).navigationTitle("台詞と行動の候補")
+                }
+            }
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("閉じる") { book.panel = nil }
+                }
+            }
+        }.tint(.pine).preferredColorScheme(.light)
+    }
+}
+
+private struct PerformanceSettings: View {
+    @ObservedObject var book: Book
+    @State private var acting: Acting = .natural
+    @State private var conflict: Mismatch = .describe
+    @State private var failed = false
+
+    var body: some View {
+        Form {
+            Section {
+                Picker("自分の役", selection: $acting) {
+                    Text("仕草と心情を任せる").tag(Acting.natural)
+                    Text("小さな仕草だけ任せる").tag(Acting.gestures)
+                    Text("すべて自分で書く").tag(Acting.playerOnly)
+                }.pickerStyle(.inline).labelsHidden()
+            } header: { Text("自分の役をAIにどこまで任せる？") }
+              footer: { Text("重要な決断は自分で行います。「今回は私の反応は書かないで」など、入力に添えて一度だけ変更できます。") }
+            Section {
+                Picker("食い違い", selection: $conflict) {
+                    Text("作中の描写で気づかせる").tag(Mismatch.describe)
+                    Text("目的に沿って行動を補正する").tag(Mismatch.adjust)
+                    Text("物語を止めて確認する").tag(Mismatch.ask)
+                }.pickerStyle(.inline).labelsHidden()
+            } header: { Text("行動が設定と食い違ったら？") }
+              footer: { Text("この端末のすべての世界で、次の生成から適用されます。") }
+            if failed { Text("設定を保存できませんでした。").foregroundStyle(.red) }
+        }
+        .navigationTitle("演技の設定")
+        .onAppear { acting = book.acting; conflict = book.mismatch }
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) {
+                Button("保存") {
+                    var updated = book.vault
+                    updated.actingPreference = acting == .natural ? "natural" : acting == .gestures ? "gestures" : "player"
+                    updated.mismatchPreference = conflict == .describe ? "describe" : conflict == .ask ? "ask" : "adjust"
+                    do {
+                        try updated.save()
+                        book.vault = updated
+                        book.panel = nil
+                    } catch { failed = true }
+                }
+            }
+        }
+    }
+}
+
+struct GenerationProgress: View {
+    @ObservedObject var book: Book
+    @State private var tip = 0
+    private let tips = [
+        "世界一覧で「設定をコピー」を選ぶと、同じ舞台で別の役を演じられます。",
+        "迷ったときは「候補を見る」。選んだ台詞は送信前に書き換えられます。",
+        "大事な選択の前には、好きな名前で手動セーブできます。",
+        "本編の途中でも、本のアイコンから舞台設定を修正できます。"
+    ]
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                ProgressView()
+                Text(book.stage).font(.callout)
+                Spacer()
+                if book.generating { Button("中止") { book.stop() } }
+            }
+            if book.buildingWorld {
+                Label("ヒント　" + tips[tip], systemImage: "lightbulb")
+                    .font(.footnote).foregroundStyle(Color.pine)
+                    .task {
+                        while !Task.isCancelled {
+                            do { try await Task.sleep(for: .seconds(6)) } catch { return }
+                            tip = (tip + 1) % tips.count
+                        }
+                    }
+            }
+        }.padding().background(.regularMaterial)
+    }
+}

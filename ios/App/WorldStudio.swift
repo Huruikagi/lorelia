@@ -16,7 +16,7 @@ struct WorldStudio: View {
             WorldSummary(world: proposal)
             primary("この案を採用して保存", icon: "checkmark") { book.saveSettings() }
             Button("採用せず編集に戻る") { book.proposal = nil }.frame(maxWidth: .infinity)
-        } else if book.story?.world == nil {
+        } else if book.creating {
             seedForm
         } else {
             editor
@@ -42,6 +42,15 @@ struct WorldStudio: View {
                 }
             }
         }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("設定の作り込み").font(.headline)
+            Picker("設定の作り込み", selection: $book.detail) {
+                Text("手軽に").tag(Detail.quick)
+                Text("じっくり").tag(Detail.rich)
+                Text("とことん").tag(Detail.deep)
+            }.pickerStyle(.segmented)
+            Text(detailHint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         GenerationControls(book: book)
         primary("世界を作る", icon: "sparkles") { book.plan() }
             .disabled(!book.canGenerate || book.idea.trimmed.isEmpty || book.idea.count > 2000)
@@ -49,13 +58,35 @@ struct WorldStudio: View {
             .font(.footnote).foregroundStyle(.secondary)
     }
 
+    private var detailHint: String {
+        switch book.detail {
+        case .quick: return "舞台と少人数の登場人物を短くまとめ、すぐ遊べる設定に。"
+        case .rich: return "街の習慣や人物の背景、関係性を掘り下げます。"
+        case .deep: return "歴史、勢力、人物の因縁まで。生成時間と利用量が増えることがあります。"
+        }
+    }
+
     @ViewBuilder private var editor: some View {
-        Text("舞台を整える").font(.title.bold())
-        Text("ここではまだ物語は進みません。設定は本編を始めるまで自由に編集できます。")
+        Text(book.screen == .settings ? "舞台設定" : "舞台を整える").font(.title.bold())
+        Text(book.screen == .settings ? "ここでは物語は進みません。保存した設定が、次の応答から反映されます。" : "ここではまだ物語は進みません。登場人物と役を入れ替えてから始めることもできます。")
             .font(.callout).foregroundStyle(.secondary)
         field("題名", $book.editor.title, limit: 60)
         field("舞台とルール", $book.editor.setting)
         field("あなたの役", $book.editor.player)
+        if book.screen != .settings {
+            Menu {
+                ForEach(book.editor.people.indices, id: \.self) { index in
+                    Button(String(book.editor.people[index].prefix(38))) {
+                        typing = false
+                        book.editor.exchangeRole(at: index)
+                    }
+                }
+            } label: {
+                Label("登場人物と役を入れ替える", systemImage: "arrow.left.arrow.right")
+            }.disabled(book.editor.people.isEmpty || book.editor.player.trimmed.isEmpty)
+            Text("登場人物欄の1行を「あなたの役」と交換します。必要に応じて関係や最初の状況も直してください。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
         field("登場人物", $book.editor.cast)
         field("最初の状況", $book.editor.situation)
         if book.unsaved {
@@ -75,10 +106,17 @@ struct WorldStudio: View {
                 .buttonStyle(.bordered)
                 .disabled(!book.canGenerate || !book.editor.complete || book.request.trimmed.isEmpty || book.request.count > 2000)
         }
-        primary("本編を始める", icon: "book") { book.play() }
-            .disabled(!book.canGenerate || !book.editor.complete)
-        Text("表示中の設定を保存し、最初の場面を生成します。修正の希望欄は本編に送りません。")
-            .font(.footnote).foregroundStyle(.secondary)
+        if book.screen == .settings {
+            primary(book.unsaved ? "設定を保存して本編へ" : "本編へ戻る", icon: "book") {
+                if book.unsaved { book.saveSettings(returnToStory: true) }
+                else { book.closeStudio() }
+            }.disabled(!book.editor.complete)
+        } else {
+            primary("本編を始める", icon: "book") { book.play() }
+                .disabled(!book.canGenerate || !book.editor.complete)
+            Text("表示中の設定を保存し、最初の場面を生成します。修正の希望欄は本編に送りません。")
+                .font(.footnote).foregroundStyle(.secondary)
+        }
     }
 
     private var lengthWarning: some View {
@@ -121,5 +159,18 @@ struct WorldSummary: View {
             Text(name).font(.subheadline.bold()).foregroundStyle(Color.pine)
             Text(text).lineSpacing(5)
         }
+    }
+}
+
+extension World {
+    var people: [String] {
+        cast.components(separatedBy: .newlines).map(\.trimmed).filter { !$0.isEmpty }
+    }
+
+    mutating func exchangeRole(at index: Int) {
+        var others = people
+        guard others.indices.contains(index) else { return }
+        swap(&player, &others[index])
+        cast = others.joined(separator: "\n")
     }
 }

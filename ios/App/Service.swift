@@ -28,6 +28,8 @@ struct Vault: Codable {
     var accounts: [Registration] = []
     var session: Session?
     var welcomed = false
+    var actingPreference: String?
+    var mismatchPreference: String?
 
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.huruikagi.lorelia.phase0b",

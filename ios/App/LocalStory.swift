@@ -35,8 +35,33 @@ actor LocalStory {
         return try database().saveWorld(revision: state.revision, world: world)
     }
 
-    func prepare(_ state: StorySnapshot, text: String? = nil) throws -> PendingTurn {
+    func list(savesFor id: String?) throws -> [LibraryItem] {
         let db = try database()
+        if let id { return try db.checkpoints(book: id) }
+        return try db.books()
+    }
+
+    func apply(_ action: LibraryAction, to state: StorySnapshot) throws -> StorySnapshot {
+        try Task.checkCancellation()
+        let db = try database()
+        let revision = state.revision
+        switch action {
+        case .create(let world): return try db.newBook(revision: revision, world: world)
+        case .select(let id, let copy): return try db.selectBook(revision: revision, id: id, duplicate: copy)
+        case .save(let name): return try db.checkpoint(revision: revision, name: name)
+        case .load(let id): return try db.restore(revision: revision, id: id)
+        case .deleteSave(let id): return try db.removeCheckpoint(revision: revision, id: id)
+        case .deleteWorld: return try db.reset(revision: revision)
+        }
+    }
+
+    func suggestions(_ state: StorySnapshot) throws -> Generation {
+        try database().suggest(revision: state.revision)
+    }
+
+    func prepare(_ state: StorySnapshot, text: String? = nil, rewrite: Bool = false) throws -> PendingTurn {
+        let db = try database()
+        if rewrite { return try db.rewrite(revision: state.revision) }
         if let text { return try db.prepare(revision: state.revision, prompt: text) }
         return try db.prepareOpening(revision: state.revision)
     }
@@ -46,8 +71,13 @@ actor LocalStory {
         guard stream.completed else { throw Failure("生成が完了しなかったため、保存しませんでした。") }
         return try database().commit(pending: turn, reply: stream.text)
     }
+}
 
-    func reset(_ state: StorySnapshot) throws -> StorySnapshot {
-        try database().reset(revision: state.revision)
-    }
+enum LibraryAction: Sendable {
+    case create(World)
+    case select(String, copy: Bool)
+    case save(String)
+    case load(String)
+    case deleteSave(String)
+    case deleteWorld
 }

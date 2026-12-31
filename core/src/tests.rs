@@ -158,11 +158,16 @@ fn world_generation_and_revision_do_not_enter_play_history() {
         db.prepare_opening(empty.revision.clone()),
         Err(StoryError::WrongStage)
     ));
-    let idea = plan_world("  夜の門  ".into(), None).unwrap();
+    let idea = plan_world("  夜の門  ".into(), None, Detail::Quick).unwrap();
     assert!(idea.input[0].content.contains("夜の門"));
     let parsed = parse_world(format!("```json\n{}\n```", world().encode().unwrap())).unwrap();
     let draft = db.save_world(empty.revision, parsed.clone()).unwrap();
-    let edit = plan_world("設定相談だけの言葉".into(), Some(parsed.clone())).unwrap();
+    let edit = plan_world(
+        "設定相談だけの言葉".into(),
+        Some(parsed.clone()),
+        Detail::Quick,
+    )
+    .unwrap();
     assert!(edit.input[0].content.contains("親しい行商人"));
     assert_eq!(open(&dir).snapshot().unwrap(), draft);
     assert!(matches!(
@@ -189,17 +194,18 @@ fn world_generation_and_revision_do_not_enter_play_history() {
     assert_eq!(played.opening.as_deref(), Some("夕暮れ。"));
     assert_eq!(open(&dir).snapshot().unwrap(), played);
     assert_eq!(db.commit(opening, "二重".into()), Err(StoryError::Conflict));
-    assert_eq!(
-        db.save_world(played.revision.clone(), parsed),
-        Err(StoryError::WrongStage)
-    );
-    let fresh = db.reset(played.revision).unwrap();
+    let revised = db.save_world(played.revision, parsed).unwrap();
+    assert_eq!(revised.opening, played.opening);
+    let fresh = db.reset(revised.revision).unwrap();
     assert!(fresh.world.is_none() && fresh.opening.is_none());
 }
 
 #[test]
 fn bad_world_is_rejected_without_replacing_saved_data() {
-    assert_eq!(plan_world(" ".into(), None).unwrap_err(), StoryError::Empty);
+    assert_eq!(
+        plan_world(" ".into(), None, Detail::Quick).unwrap_err(),
+        StoryError::Empty
+    );
     for raw in [
         "{}",
         "途中",
@@ -239,4 +245,165 @@ fn phase_one_file_resets_only_once() {
     assert!(clean.world.is_none() && clean.opening.is_none() && clean.messages.is_empty());
     let draft = db.save_world(clean.revision, world()).unwrap();
     assert_eq!(open(&dir).snapshot().unwrap(), draft);
+}
+
+#[test]
+fn worlds_and_copies_are_isolated_even_on_return() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = started(&dir);
+    let first = db.snapshot().unwrap();
+    let id = first.world_id.clone().unwrap();
+    let late = db
+        .prepare(first.revision.clone(), "声をかける".into())
+        .unwrap();
+    let edited = db
+        .save_world(
+            first.revision,
+            World {
+                cast: "後からの登場人物".into(),
+                ..world()
+            },
+        )
+        .unwrap();
+    let copy = db.select_book(edited.revision, id.clone(), true).unwrap();
+    assert_eq!(copy.world, Some(world()));
+    assert!(copy.messages.is_empty() && copy.opening.is_none());
+    assert_ne!(copy.world_id, Some(id.clone()));
+    let mut swapped = world();
+    std::mem::swap(&mut swapped.player, &mut swapped.cast);
+    let staged = db.save_world(copy.revision, swapped.clone()).unwrap();
+    let new = db
+        .new_book(
+            staged.revision,
+            World {
+                title: "古書店".into(),
+                ..world()
+            },
+        )
+        .unwrap();
+    let store = open(&dir);
+    assert_eq!(store.snapshot().unwrap(), new);
+    assert_eq!(store.books().unwrap().len(), 3);
+    let original = store.select_book(new.revision, id, false).unwrap();
+    assert_eq!(original.world, edited.world);
+    assert_eq!(original.opening, first.opening);
+    assert_eq!(db.commit(late, "遅延".into()), Err(StoryError::Conflict));
+    let clone = store
+        .select_book(original.revision, copy.world_id.unwrap(), false)
+        .unwrap();
+    assert_eq!(clone.world, Some(swapped));
+    let opening = store.prepare_opening(clone.revision).unwrap().request();
+    assert_eq!(opening.input.len(), 1);
+    assert!(
+        opening.input[0]
+            .content
+            .contains(r#""player":"親しい行商人""#)
+    );
+    assert!(!opening.input[0].content.contains("後から"));
+}
+
+#[test]
+fn load_rolls_back_edits_and_secrets_but_keeps_manual_saves() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = started(&dir);
+    let state = db.snapshot().unwrap();
+    let id = state.world_id.unwrap();
+    let a = db.prepare(state.revision, "待ってくれ".into()).unwrap();
+    let before = db.commit(a, "明日、迎えに来るよ".into()).unwrap();
+    let saved = db.checkpoint(before.revision, "約束".into()).unwrap();
+    let turn = db.prepare(saved.revision, "秘密を明かす".into()).unwrap();
+    let after = db.commit(turn, "知っていたよ".into()).unwrap();
+    let changed = db
+        .save_world(
+            after.revision,
+            World {
+                cast: "仲間".into(),
+                ..world()
+            },
+        )
+        .unwrap();
+    let latest = db.checkpoint(changed.revision, "翌日".into()).unwrap();
+    let saves = db.checkpoints(id.clone()).unwrap();
+    assert_eq!(saves.len(), 2);
+    assert_eq!(saves[1].turns, 1);
+    let other = db.new_book(latest.revision, world()).unwrap();
+    assert_eq!(
+        db.restore(other.revision.clone(), saves[1].id.clone()),
+        Err(StoryError::Conflict)
+    );
+    let active = db.select_book(other.revision, id.clone(), false).unwrap();
+    let late = db
+        .prepare(active.revision.clone(), "わかった".into())
+        .unwrap();
+    let restored = db.restore(active.revision, saves[1].id.clone()).unwrap();
+    assert_eq!(db.commit(late, "遅延".into()), Err(StoryError::Conflict));
+    assert_eq!(restored.world, before.world);
+    assert_eq!(restored.messages, before.messages);
+    assert_eq!(open(&dir).snapshot().unwrap(), restored);
+    let next = db.prepare(restored.revision, "うなずく".into()).unwrap();
+    assert!(!format!("{:?}", next.request()).contains("秘密"));
+    let branch = db.commit(next, "笑った".into()).unwrap();
+    assert_eq!(db.checkpoints(id.clone()).unwrap().len(), 2);
+    let again = db.restore(branch.revision, saves[0].id.clone()).unwrap();
+    assert_eq!(again.world, changed.world);
+    assert_eq!(again.messages, after.messages);
+    let single = db
+        .remove_checkpoint(again.revision, saves[0].id.clone())
+        .unwrap();
+    assert_eq!(db.checkpoints(id.clone()).unwrap().len(), 1);
+    let remaining = db.reset(single.revision).unwrap();
+    assert_eq!(remaining.world_id, other.world_id);
+    assert!(db.checkpoints(id).unwrap().is_empty());
+}
+
+#[test]
+fn rewrite_replaces_only_the_last_response_after_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = started(&dir);
+    let initial = db.snapshot().unwrap();
+    let opening = db.rewrite(initial.revision).unwrap();
+    assert_eq!(opening.request().input.len(), 1);
+    let start = db.commit(opening, "雨の夜".into()).unwrap();
+    let turn = db.prepare(start.revision, "行こう".into()).unwrap();
+    let first = db.commit(turn, "引き返した".into()).unwrap();
+    let pending = db.rewrite(first.revision.clone()).unwrap();
+    let input = pending.request().input;
+    assert_eq!(input.last().unwrap().content, "行こう");
+    assert_eq!(input.len(), 3);
+    assert_eq!(
+        db.commit(pending.clone(), " ".into()),
+        Err(StoryError::Empty)
+    );
+    assert_eq!(db.snapshot().unwrap(), first);
+    let second = db.commit(pending, "出発した".into()).unwrap();
+    assert_eq!(second.messages.len(), 2);
+    assert_eq!(second.messages[1].content, "出発した");
+    assert!(!format!("{:?}", db.suggest(second.revision).unwrap()).contains("引き返した"));
+}
+
+#[test]
+fn suggestions_are_read_only_and_instructions_are_scoped() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = started(&dir);
+    let state = db.snapshot().unwrap();
+    let req = db.suggest(state.revision.clone()).unwrap();
+    assert!(req.instructions.contains("候補"));
+    assert_eq!(db.snapshot().unwrap(), state);
+    assert_eq!(
+        parse_suggestions(r#"["尋ねる","断る","断る"]"#.into()).unwrap(),
+        ["尋ねる", "断る"]
+    );
+    assert_eq!(
+        parse_suggestions(r#"["尋ねる"," "]"#.into()),
+        Err(StoryError::InvalidSuggestions)
+    );
+    let turn = db.prepare(state.revision, "開ける".into()).unwrap();
+    let request = direct_scene(turn.request(), Acting::PlayerOnly, Mismatch::Ask);
+    assert!(request.instructions.contains("一切補わず"));
+    assert!(request.instructions.contains("【確認】"));
+    let default = direct_scene(turn.request(), Acting::Natural, Mismatch::Describe);
+    assert!(!default.instructions.contains("【確認】"));
+    let quick = plan_world("夜".into(), None, Detail::Quick).unwrap();
+    let deep = plan_world("夜".into(), None, Detail::Deep).unwrap();
+    assert_ne!(quick.instructions, deep.instructions);
 }
