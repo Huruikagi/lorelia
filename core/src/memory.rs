@@ -338,6 +338,7 @@ fn selected(world: &World, terms: &[String]) -> Result<World> {
                 id: page.id.clone(),
                 title: page.title.clone(),
                 category: page.category.clone(),
+                avatar: vec![],
                 sections: vec![section],
             });
         }

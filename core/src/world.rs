@@ -43,10 +43,15 @@ impl World {
     }
 
     pub(crate) fn context(&self) -> Result<String> {
+        // Portrait edits are cosmetic and should not steer subsequent prose.
+        let mut view = self.clone();
+        for page in &mut view.pages {
+            page.avatar.clear();
+        }
         Ok(format!(
             "あなたの役（player）＝{}\n{}{}",
             self.player_name()?,
-            self.encode()?,
+            view.encode()?,
             self.timeline.guidance()
         ))
     }
@@ -91,7 +96,7 @@ pub fn plan_world(
     if idea.is_empty() {
         return Err(StoryError::Empty);
     }
-    let mut instructions = guide();
+    let mut instructions = guide() + &super::avatar::guide();
     let text = if let Some(world) = current {
         instructions.push_str(r#"変更部分だけを {"title":"題名","setting":"舞台とルール","situation":"最初の状況","pages":[]} の形式で返してください。変更しないキーは省略できます。pagesには変更するページだけを、全見出しを維持して収録してください。既存ページには入力と同じidを必ず付け、新規ページのみidを省略します。役の交代とページ削除は行いません。"#);
         format!("現在の設定\n{}\n修正の希望\n{idea}", world.context()?)
@@ -146,6 +151,13 @@ fn reconcile(page: &mut WikiPage, old: Option<&WikiPage>) {
         other => other,
     }
     .to_owned();
+    if page.category != PERSON {
+        page.avatar.clear();
+    } else if let Some(prior) = old.filter(|p| p.category == PERSON) {
+        page.avatar.clone_from(&prior.avatar);
+    } else if page.avatar.is_empty() {
+        page.avatar = super::default_avatar(page.id.clone());
+    }
     for s in &mut page.sections {
         s.links = old
             .and_then(|p| p.sections.iter().find(|prior| prior.heading == s.heading))
@@ -262,8 +274,8 @@ pub fn parse_page(text: String, mut world: World, id: String) -> Result<WikiPage
         .position(|p| p.id == id)
         .ok_or(StoryError::InvalidWorld)?;
     let old = &world.pages[index];
-    reconcile(&mut proposal, Some(old));
     proposal.category = old.category.clone();
+    reconcile(&mut proposal, Some(old));
     world.pages[index] = proposal;
     Ok(world.ready()?.pages.remove(index))
 }
@@ -286,7 +298,8 @@ pub(crate) fn scene(context: String) -> Generation {
     Generation {
         instructions: String::from(
             "日本語の対話型物語を演じます。最初の入力のJSONは確定した設定です。playerはユーザーが演じる人物ページのidです。あなたはほかの登場人物と情景を担当します。pagesは設定集、[[語句]]は同じ世界のページへの参照です。本文にはリンク記法やidを出しません。開幕はsituationから始めます。timeline.summaryは最新の状況、notesはユーザーのメモです。訂正と現在有効な規則を過去の描写より優先し、時間経過と各人物の知識を守ります。その後は直前の入力に反応し、重要な行動や決断を代行せず、その直前で止めてください。本文は毎回120〜250字程度、自然な台詞と地の文にします。選択肢・見出し・解説は不要です。\n",
-        ) + CLOCK_GUIDE
+        ) + "話者が判明している台詞は地の文から改行し、設定集の人物ページ名を正確に使い、ミナ「また明日」のように一人一行で書きます。名前は例です。正体不明・同名で曖昧な場合は名前を付けず、地の文で正体を明かしません。\n"
+            + CLOCK_GUIDE
             + RECORD_GUIDE,
         input: vec![StoryMessage::user(context)],
     }

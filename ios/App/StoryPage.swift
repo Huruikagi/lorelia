@@ -11,13 +11,14 @@ struct StoryPage: View {
     @State private var article: SceneArticle?
     @AppStorage(DisplayKey.terms) private var terms = true
     @State private var links = TranscriptLinks()
-    private var linkRevision: String? { terms ? story.revision : nil }
+    @AppStorage(DisplayKey.portraits) private var portraits = true
+    private var linkRevision: String { story.revision + (terms ? "-terms" : "") + (portraits ? "-faces" : "") }
 
     private func line(_ index: Int, _ text: String, player: Bool = false) -> some View {
-        if links.revision == linkRevision, let linked = links.lines[index] {
-            return StoryText(linked, player: player)
-        }
-        return StoryText(text, player: player)
+        let current = links.revision == story.revision
+        let linked = current && terms ? links.lines[index] : nil
+        let cast = current ? links.casts[index] : nil
+        return Dialogue(text: linked ?? AttributedString(text), cast: cast ?? SceneCast(), player: player)
     }
     @State private var visibleMessage: Int?
     @State private var didPosition = false
@@ -50,8 +51,8 @@ struct StoryPage: View {
         }
         .task(id: linkRevision) {
             links = TranscriptLinks()
-            guard terms, let local = book.local else { return }
-            if let result = try? await local.termLinks(story), !Task.isCancelled { links = result }
+            guard terms || portraits, let local = book.local else { return }
+            if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled { links = result }
         }
         .sheet(item: $article) { item in ArticleSheet(item: item) }
         .sheet(isPresented: $recap) {
@@ -92,7 +93,8 @@ struct StoryPage: View {
                         }
                     }
                     if let outgoing = book.outgoing {
-                        StoryText(outgoing.trimmed, player: true)
+                        Dialogue(text: AttributedString(outgoing.trimmed),
+                                 cast: story.world.map { SceneCast($0) } ?? SceneCast(), player: true)
                     }
                     if !book.pending.isEmpty {
                         if book.rewriting { Label("再生成中", systemImage: "arrow.clockwise").font(.caption) }

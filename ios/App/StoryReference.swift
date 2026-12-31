@@ -70,6 +70,7 @@ struct RecapSheet: View {
 struct TranscriptLinks {
     var revision: String?
     var lines: [Int: AttributedString] = [:]
+    var casts: [Int: SceneCast] = [:]
 
     // Reserve every occurrence of longer names, even when ambiguous or already linked.
     static func annotate(_ text: String, pages: [WikiPage], turn: UInt32) -> AttributedString {
@@ -112,20 +113,25 @@ extension LocalStory {
         Array(try history(story, through: story.turnCount).prefix(5).reversed())
     }
 
-    func termLinks(_ story: StorySnapshot) async throws -> TranscriptLinks {
+    func termLinks(_ story: StorySnapshot, terms: Bool = true) async throws -> TranscriptLinks {
         var result = TranscriptLinks(revision: story.revision)
         let skipped = Int(story.turnCount) - story.messages.count / 2
         if skipped == 0, let opening = story.opening {
-            let pages = try archive(story, turn: 0).after.pages
-            result.lines[-1] = TranscriptLinks.annotate(opening, pages: pages, turn: 0)
+            let world = try archive(story, turn: 0).after
+            result.casts[-1] = SceneCast(world)
+            if terms { result.lines[-1] = TranscriptLinks.annotate(opening, pages: world.pages, turn: 0) }
         }
         for i in stride(from: 0, to: story.messages.count, by: 2) {
             await Task.yield()
             try Task.checkCancellation()
             let turn = UInt32(skipped + i / 2 + 1)
-            let pages = try archive(story, turn: turn).after.pages
+            let world = try archive(story, turn: turn).after
+            let cast = SceneCast(world)
             for j in i...(i+1) {
-                result.lines[j] = TranscriptLinks.annotate(story.messages[j].content, pages: pages, turn: turn)
+                result.casts[j] = cast
+                if terms {
+                    result.lines[j] = TranscriptLinks.annotate(story.messages[j].content, pages: world.pages, turn: turn)
+                }
             }
         }
         return result

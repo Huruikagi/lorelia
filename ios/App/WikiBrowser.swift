@@ -25,7 +25,10 @@ struct PageSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(page.title).font(.headline)
+            HStack {
+                if page.category == "人物" { Portrait(parts: page.portraitParts, size: 44) }
+                Text(page.title).font(.headline)
+            }
             ForEach(page.sections.indices, id: \.self) { i in
                 let section = page.sections[i]
                 Text(section.heading).font(.subheadline.bold()).foregroundStyle(Color.pine)
@@ -170,6 +173,7 @@ struct WikiBrowser: View {
                 Section {
                     ForEach(groups[category] ?? [], id: \.id) { page in
                         NavigationLink(value: page.id) {
+                            if page.category == "人物" { Portrait(parts: page.portraitParts, size: 48) }
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
                                     Text(page.title).font(.headline)
@@ -205,7 +209,7 @@ struct WikiBrowser: View {
     }
 
     private func create(_ category: String, headings: [String]) {
-        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category,
+        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category, avatar: [],
             sections: headings.map { WikiSection(heading: $0, body: "", links: []) }))
     }
 }
@@ -229,7 +233,10 @@ struct WikiArticle: View {
                             }
                         }
                     }.font(.subheadline.bold()).foregroundStyle(Color.pine)
-                    Text(page.title).font(.largeTitle.bold())
+                    HStack(spacing: 16) {
+                        if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92) }
+                        Text(page.title).font(.largeTitle.bold())
+                    }
                     ForEach(page.sections.indices, id: \.self) { i in
                         let section = page.sections[i]
                         VStack(alignment: .leading, spacing: 10) {

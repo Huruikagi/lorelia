@@ -79,8 +79,14 @@ fn update_section(
     let index = match candidates.next() {
         Some((index, page)) if page.category == category && candidates.next().is_none() => index,
         None if entry.id.is_empty() => {
+            let id = Uuid::new_v4().to_string();
             world.pages.push(WikiPage {
-                id: Uuid::new_v4().to_string(),
+                avatar: if category == super::PERSON {
+                    super::default_avatar(id.clone())
+                } else {
+                    vec![]
+                },
+                id,
                 title: title.into(),
                 category: category.into(),
                 sections: vec![],

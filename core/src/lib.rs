@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
+mod avatar;
 mod memory;
 mod play;
 mod record;
@@ -9,6 +10,7 @@ mod storage;
 mod timeline;
 mod wiki;
 mod world;
+pub use avatar::*;
 pub use memory::*;
 pub use play::*;
 pub use record::*;

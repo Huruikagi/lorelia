@@ -110,6 +110,7 @@ struct SceneReader: View {
     @State var turn: UInt32
     @State private var scene: HistoryScene?
     @State private var archive: SceneRecord?
+    @State private var cast = SceneCast()
     @State private var failed = false
 
     var body: some View {
@@ -117,9 +118,9 @@ struct SceneReader: View {
             VStack(alignment: .leading, spacing: 22) {
                 if let scene, scene.turn == turn {
                     if !scene.prompt.isEmpty {
-                        StoryText(scene.prompt, player: true)
+                        Dialogue(text: AttributedString(scene.prompt), cast: cast, player: true)
                     }
-                    StoryText(scene.reply)
+                    Dialogue(text: AttributedString(scene.reply), cast: cast)
                     DisclosureGroup("この場面の要約") {
                         Text(scene.recap).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }
@@ -150,7 +151,9 @@ struct SceneReader: View {
             failed = false
             do {
                 let page = try await local.history(story, through: turn)
+                let world = try? await local.archive(story, turn: turn).after
                 try Task.checkCancellation()
+                cast = world.map { SceneCast($0) } ?? SceneCast()
                 scene = page.first
                 failed = scene?.turn != turn
             } catch { if !Task.isCancelled { failed = true } }

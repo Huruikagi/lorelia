@@ -97,8 +97,12 @@ struct WorldStudio: View {
                 Text(book.editor.pages.prefix(5).map(\.title).joined(separator: "  ·  "))
                     .lineLimit(2).foregroundStyle(.white.opacity(0.85)).font(.callout)
                 Divider().overlay(.white.opacity(0.35))
-                Label("あなたの役　" + book.editor.role, systemImage: "person.fill")
-                    .font(.subheadline.bold())
+                HStack {
+                    if let role = book.editor.page(book.editor.player) {
+                        Portrait(parts: role.portraitParts, size: 40)
+                    }
+                    Text("あなたの役　" + book.editor.role).font(.subheadline.bold())
+                }
             }.multilineTextAlignment(.leading).foregroundStyle(.white).padding(18)
                 .background(Color.cover, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.plain)

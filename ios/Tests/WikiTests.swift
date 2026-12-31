@@ -12,6 +12,50 @@ final class WikiTests: XCTestCase {
         """)
     }
 
+    func testPortraitsRespectSpeakersAndKeepTermLinks() throws {
+        var world = try sample()
+        let presets = avatarPresets()
+        world.pages[0].avatar = presets[0]
+        var guest = world.pages[0]
+        guest.id = UUID().uuidString
+        guest.title = "ルカ"
+        guest.avatar = presets[1]
+        world.replacePage(guest)
+        let cast = SceneCast(world)
+        let prose = "北門の鐘が鳴った。\nミナ「ルカ、聞こえた？」\nルカ：「うん」\n風がやんだ。\n「誰だ」"
+        let blocks = cast.blocks(TranscriptLinks.annotate(prose, pages: world.pages, turn: 1))
+        XCTAssertEqual(blocks.map { String($0.text.characters) }.joined(separator: "\n"), prose)
+        XCTAssertEqual(blocks.map(\.portrait), [nil, presets[0], presets[1], nil])
+        XCTAssertEqual(blocks[1].text.runs.compactMap { $0.link?.path }, ["/1/" + world.player, "/1/" + guest.id])
+        XCTAssertNil(cast.speaker("ミナ「行こう」と言った。"))
+        XCTAssertNil(cast.speaker("ルカ「はい」ミナ「えっ」"))
+        XCTAssertNil(cast.speaker("北門「風」"))
+        guest.id = UUID().uuidString
+        world.replacePage(guest)
+        XCTAssertNil(SceneCast(world).speaker("ルカ「どっち？」"))
+        XCTAssertEqual(cast.speaker("ルカ「僕だ」"), presets[1])
+    }
+
+    func testPortraitEditsAndArchivedCastSurviveReopening() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = LocalStory(subject: "portraits", root: root)
+        let initial = try await longStory(db, turns: 0)
+        var world = try XCTUnwrap(initial.world)
+        let old = world.pages[0].portraitParts
+        world.pages[0].avatar = old
+        world.pages[0].avatar[6] = (old[6] + 1) % 10
+        _ = try await db.save(initial, world: world)
+        let reopened = LocalStory(subject: "portraits", root: root)
+        let state = try await reopened.load()
+        XCTAssertEqual(state.world?.pages[0].avatar, world.pages[0].avatar)
+        let links = try await reopened.termLinks(state, terms: false)
+        XCTAssertTrue(links.lines.isEmpty)
+        XCTAssertEqual(links.casts[-1]?.player, old)
+        let data = try XCTUnwrap(avatarPng(parts: old, size: 120))
+        XCTAssertEqual(UIImage(data: data)?.size.width, 120)
+    }
+
     func testLinkEditingAndReverseLookup() throws {
         var world = try sample()
         var hero = world.pages[0]
@@ -181,7 +225,12 @@ final class WikiTests: XCTestCase {
         trace.result = "短時間の実行枠が期限切れ"
         trace.lastProgress = Date()
         trace.ended = Date()
+        var cast = SceneCast()
+        cast.names = ["ミナ": avatarPresets()[0], "ルカ": avatarPresets()[1]]
+        let lines = "西の空に、最後の光が残っていた。\nミナ「待って。門が閉まる前に、この手紙だけでも届けないと」\nルカ「僕も一緒に行くよ」\n二人は顔を見合わせた。\n「そこで何をしている？」"
         let screens: [(String, AnyView)] = [
+            ("portrait", AnyView(AvatarEditor(parts: avatarPresets()[0]) { _ in })),
+            ("dialogue", AnyView(Dialogue(text: AttributedString(lines), cast: cast).padding(20).background(Color.paper))),
             ("performance", AnyView(StoryPanel(book: book, panel: .performance))),
             ("rewrite", AnyView(StoryPanel(book: book, panel: .rewrite))),
             ("diagnostics", AnyView(NavigationStack { GenerationDiagnostics(trace: trace) }.readingAppearance())),
@@ -227,6 +276,9 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if ["portrait", "dialogue", "index", "article", "editor"].contains(name) {
+                try await Task.sleep(for: .milliseconds(650))
+            }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
                 try await Task.sleep(for: .milliseconds(250))
                 XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")

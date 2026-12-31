@@ -12,6 +12,8 @@ struct WikiEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var category: String
+    @State private var avatar: [UInt32]
+    @State private var editingAvatar = false
     @State private var fields: [SectionDraft]
     @State private var request = ""
     @State private var discard = false
@@ -22,11 +24,13 @@ struct WikiEditor: View {
         self.apply = apply
         _title = State(initialValue: page.title)
         _category = State(initialValue: page.category)
+        _avatar = State(initialValue: page.avatar)
         _fields = State(initialValue: page.sections.map { SectionDraft(value: $0) })
     }
 
     private var page: WikiPage {
-        WikiPage(id: original.id, title: title.trimmed, category: category.trimmed, sections: fields.map(\.value))
+        WikiPage(id: original.id, title: title.trimmed, category: category.trimmed,
+                 avatar: category.trimmed == "人物" ? avatar : [], sections: fields.map(\.value))
     }
 
     private var ready: Bool { validPage(page: page) }
@@ -60,6 +64,9 @@ struct WikiEditor: View {
                 Button("破棄する", role: .destructive) { dismiss() }
             }
         }
+        .sheet(isPresented: $editingAvatar) {
+            AvatarEditor(parts: page.portraitParts) { avatar = $0 }
+        }
         .interactiveDismissDisabled(changed || book.busy)
         .onDisappear { book.pageProposal = nil }
         .readingAppearance()
@@ -68,6 +75,16 @@ struct WikiEditor: View {
     private var form: some View {
         Form {
             Section {
+                if category.trimmed == "人物" {
+                    Button { editingAvatar = true } label: {
+                        HStack(spacing: 14) {
+                            Portrait(parts: page.portraitParts, size: 64)
+                            Text("アイコンを編集")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                    }
+                }
                 TextField("ページ名", text: $title)
                 HStack {
                     TextField("種類を入力（例　暦）", text: $category)

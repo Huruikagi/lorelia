@@ -109,6 +109,7 @@ enum DisplayKey {
     static let size = "display.size"
     static let gap = "display.gap"
     static let terms = "display.terms"
+    static let portraits = "display.portraits"
 }
 
 // Each presentation has its own preferred color scheme. AppStorage keeps
@@ -168,6 +169,7 @@ struct DisplaySettings: View {
     @AppStorage(DisplayKey.size) private var size = ReadingSize.standard
     @AppStorage(DisplayKey.gap) private var gap = ReadingGap.standard
     @AppStorage(DisplayKey.terms) private var terms = true
+    @AppStorage(DisplayKey.portraits) private var portraits = true
     @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
@@ -194,13 +196,15 @@ struct DisplaySettings: View {
                 .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
                 Text("文字サイズはiPhoneの設定を基準に調整します。本編と履歴の本文、あなたの台詞や行動に反映されます。この端末ではどの世界でも同じ設定で読めます。")
                     .font(.footnote).foregroundStyle(.secondary)
+                Toggle("本編と履歴の人物アイコン", isOn: $portraits)
                 Toggle("本編の用語リンク", isOn: $terms)
                 Button("初期設定に戻す", systemImage: "arrow.counterclockwise") {
                     theme = .system
                     size = .standard
                     gap = .standard
                     terms = true
-                }.disabled(theme == .system && size == .standard && gap == .standard && terms)
+                    portraits = true
+                }.disabled(theme == .system && size == .standard && gap == .standard && terms && portraits)
             }.padding(20)
         }
         .background(Color.paper)

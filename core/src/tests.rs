@@ -144,6 +144,7 @@ fn world() -> World {
                 id: id.into(),
                 title: title.into(),
                 category: PERSON.into(),
+                avatar: vec![],
                 sections: vec![WikiSection {
                     heading: "来歴".into(),
                     body: String::new(),

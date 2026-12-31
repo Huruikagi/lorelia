@@ -10,6 +10,12 @@ pub struct WikiPage {
     pub id: String,
     pub title: String,
     pub category: String,
+    #[serde(
+        default,
+        skip_serializing_if = "Vec::is_empty",
+        deserialize_with = "crate::avatar::deserialize"
+    )]
+    pub avatar: Vec<u32>,
     pub sections: Vec<WikiSection>,
 }
 
@@ -71,6 +77,8 @@ impl WikiPage {
             || !valid(&self.title, 80)
             || self.title.contains(['[', ']', '\r', '\n'])
             || !valid(&self.category, 32)
+            || (!self.avatar.is_empty()
+                && (self.category != PERSON || !crate::avatar::valid(&self.avatar)))
             || self.sections.is_empty()
             || self.sections.len() > 64
         {
