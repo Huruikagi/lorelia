@@ -40,8 +40,7 @@ extension Book {
         guard let story, let local, !reading, !creating else { return }
         let world = proposal ?? editor
         run("設定を保存中") {
-            self.story = try await local.save(story, world: world)
-            self.editor = world
+            self.updateStory(try await local.save(story, world: world))
             if self.proposal != nil { self.request = "" }
             self.proposal = nil
             self.question = ""
@@ -74,17 +73,18 @@ extension Book {
             var state = story
             if opening && self.unsaved {
                 state = try await local.save(story, world: self.editor)
-                self.story = state
+                self.updateStory(state)
             }
             let turn = try await local.prepare(state, text: opening ? nil : text, rewrite: rewrite)
             let request = directScene(request: turn.request(), acting: self.acting, mismatch: self.mismatch)
             let response = try await self.generate(request, showText: true)
-            if let clarification = Self.clarification(response.text), !opening {
+            if self.mismatch == .ask, request.input.count > 1,
+               let clarification = Self.clarification(response.text) {
                 self.question = clarification
                 return
             }
             self.stage = "物語を保存中"
-            self.story = try await local.finish(turn, stream: response)
+            self.updateStory(try await local.finish(turn, stream: response))
             if !rewrite { self.draft = "" }
             self.suggestions = []
             self.idea = ""

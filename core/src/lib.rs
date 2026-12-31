@@ -1,8 +1,5 @@
 //! Shared story state, gameplay and local persistence.
-use rusqlite::{Connection, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
-use std::sync::{Arc, Mutex, MutexGuard};
-use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
 mod play;
@@ -57,7 +54,7 @@ impl StoryMessage {
     }
 }
 
-#[derive(Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
+#[derive(Debug, PartialEq, Eq, uniffi::Record)]
 pub struct StorySnapshot {
     pub revision: String,
     pub world_id: Option<String>,

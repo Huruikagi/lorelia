@@ -1,5 +1,7 @@
-use super::*;
-use rusqlite::{OptionalExtension, Transaction};
+use super::{Result, StoryError, StoryMessage, StorySnapshot, TURN_LIMIT, World, parse_world};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
+use std::sync::{Arc, Mutex, MutexGuard};
+use uuid::Uuid;
 
 fn uid() -> String {
     Uuid::new_v4().to_string()
@@ -156,9 +158,14 @@ impl StoryStore {
     }
 
     pub fn books(&self) -> Result<Vec<LibraryItem>> {
-        self.list("SELECT id,world,NULL,coalesce((SELECT reply FROM turns WHERE book=b.id ORDER BY ordinal DESC LIMIT 1),opening),
-             opening IS NOT NULL,(SELECT count(*) FROM turns WHERE book=b.id),modified
-             FROM books b ORDER BY modified DESC,rowid DESC",None)
+        self.list(
+            "SELECT id,world,NULL,
+                    coalesce((SELECT reply FROM turns WHERE book=b.id
+                              ORDER BY ordinal DESC LIMIT 1),opening),
+                    opening IS NOT NULL,(SELECT count(*) FROM turns WHERE book=b.id),modified
+             FROM books b ORDER BY modified DESC,rowid DESC",
+            None,
+        )
     }
 
     pub fn select_book(
@@ -186,17 +193,27 @@ impl StoryStore {
     }
 
     pub fn save_world(&self, revision: String, world: World) -> Result<StorySnapshot> {
-        self.change(&revision, |tx,state| {
-            if let Some(id)=&state.world_id {
-                tx.execute("UPDATE books SET world=?1, initial=CASE WHEN opening IS NULL THEN ?1 ELSE initial END,
-                    modified=unixepoch() WHERE id=?2",params![world.encode()?,id])?;
-            } else {Self::insert(tx,&world)?;}
+        self.change(&revision, |tx, state| {
+            if let Some(id) = &state.world_id {
+                tx.execute(
+                    "UPDATE books SET world=?1,
+                     initial=CASE WHEN opening IS NULL THEN ?1 ELSE initial END,
+                     modified=unixepoch() WHERE id=?2",
+                    params![world.encode()?, id],
+                )?;
+            } else {
+                Self::insert(tx, &world)?;
+            }
             Ok(())
         })
     }
 
     pub fn checkpoints(&self, book: String) -> Result<Vec<LibraryItem>> {
-        self.list("SELECT id,world,name,preview,1,turn_count,modified FROM checkpoints WHERE book=?1 ORDER BY rowid DESC",Some(book))
+        self.list(
+            "SELECT id,world,name,preview,1,turn_count,modified
+             FROM checkpoints WHERE book=?1 ORDER BY rowid DESC",
+            Some(book),
+        )
     }
 
     pub fn checkpoint(&self, revision: String, name: String) -> Result<StorySnapshot> {
@@ -237,7 +254,8 @@ impl StoryStore {
                 .ok_or(StoryError::Conflict)?;
             let messages: Vec<StoryMessage> =
                 serde_json::from_str(&data).map_err(|_| StoryError::Storage)?;
-            if !messages.len().is_multiple_of(2) {
+            let (turns, remainder) = messages.as_chunks::<2>();
+            if !remainder.is_empty() {
                 return Err(StoryError::Storage);
             }
             tx.execute(
@@ -245,13 +263,13 @@ impl StoryStore {
                 params![world, opening, book],
             )?;
             tx.execute("DELETE FROM turns WHERE book=?1", [book])?;
-            for (i, pair) in messages.chunks_exact(2).enumerate() {
-                if pair[0].role != "user" || pair[1].role != "assistant" {
+            for (i, [prompt, reply]) in turns.iter().enumerate() {
+                if prompt.role != "user" || reply.role != "assistant" {
                     return Err(StoryError::Storage);
                 }
                 tx.execute(
                     "INSERT INTO turns VALUES(?1,?2,?3,?4)",
-                    params![book, i as i64 + 1, pair[0].content, pair[1].content],
+                    params![book, i as i64 + 1, prompt.content, reply.content],
                 )?;
             }
             Ok(())
@@ -272,9 +290,14 @@ impl StoryStore {
     }
 
     pub fn reset(&self, revision: String) -> Result<StorySnapshot> {
-        self.change(&revision,|tx,state|{
-            tx.execute("DELETE FROM books WHERE id=?1",[&state.world_id])?;
-            tx.execute("UPDATE library SET active=(SELECT id FROM books ORDER BY modified DESC,rowid DESC LIMIT 1)",[])?;
+        self.change(&revision, |tx, state| {
+            tx.execute("DELETE FROM books WHERE id=?1", [&state.world_id])?;
+            tx.execute(
+                "UPDATE library SET active=(
+                    SELECT id FROM books ORDER BY modified DESC,rowid DESC LIMIT 1
+                )",
+                [],
+            )?;
             Ok(())
         })
     }

@@ -113,6 +113,10 @@ final class Book: ObservableObject {
 
     func display(_ state: StorySnapshot) {
         clearInputs()
+        updateStory(state)
+    }
+
+    func updateStory(_ state: StorySnapshot) {
         story = state
         editor = state.world ?? .blank
     }

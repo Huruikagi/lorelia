@@ -1,4 +1,6 @@
 use super::*;
+use rusqlite::Connection;
+use std::sync::Arc;
 
 fn open(dir: &tempfile::TempDir) -> Arc<StoryStore> {
     StoryStore::open(dir.path().join("北門.sqlite3").to_str().unwrap().into()).unwrap()
@@ -226,6 +228,50 @@ fn bad_world_is_rejected_without_replacing_saved_data() {
         );
     }
     assert_eq!(db.snapshot().unwrap(), draft);
+}
+
+#[test]
+fn phase_two_file_resets_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    Connection::open(dir.path().join("北門.sqlite3")).unwrap().execute_batch(
+        "CREATE TABLE story(slot INTEGER PRIMARY KEY, id TEXT NOT NULL, world TEXT, opening TEXT);
+         CREATE TABLE turns(ordinal INTEGER PRIMARY KEY, prompt TEXT, reply TEXT);
+         INSERT INTO story VALUES(1,'old','{}','冒頭');
+         INSERT INTO turns VALUES(1,'旧','履歴');
+         PRAGMA user_version = 2;",
+    ).unwrap();
+    let db = open(&dir);
+    assert!(db.books().unwrap().is_empty());
+    let blank = db.snapshot().unwrap();
+    assert!(blank.world.is_none() && blank.opening.is_none() && blank.messages.is_empty());
+    let new = db.new_book(blank.revision, world()).unwrap();
+    assert_eq!(open(&dir).snapshot().unwrap(), new);
+}
+
+#[test]
+fn failed_restore_rolls_back_the_autosave() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = started(&dir);
+    let turn = db
+        .prepare(db.snapshot().unwrap().revision, "声をかける".into())
+        .unwrap();
+    let before = db.commit(turn, "振り向いた".into()).unwrap();
+    let saved = db.checkpoint(before.revision, "分岐点".into()).unwrap();
+    let slot = db.checkpoints(saved.world_id.unwrap()).unwrap().remove(0);
+    let turn = db.prepare(saved.revision, "追う".into()).unwrap();
+    let current = db.commit(turn, "見失った".into()).unwrap();
+    db.lock()
+        .unwrap()
+        .execute_batch(
+            "CREATE TEMP TRIGGER interrupt_restore BEFORE INSERT ON turns
+         BEGIN SELECT RAISE(ABORT,'write failed'); END;",
+        )
+        .unwrap();
+    assert_eq!(
+        db.restore(current.revision.clone(), slot.id),
+        Err(StoryError::Storage)
+    );
+    assert_eq!(open(&dir).snapshot().unwrap(), current);
 }
 
 #[test]
