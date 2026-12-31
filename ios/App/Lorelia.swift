@@ -15,7 +15,9 @@ final class Book: ObservableObject {
     @Published var choices: [Model] = []
     @Published var model = ""
     @Published var draft = Book.seed
-    @Published var history: [Entry] = []
+    @Published private(set) var story: StorySnapshot?
+    private var local: LocalStory?
+    var history: [StoryMessage] { story?.messages ?? [] }
     @Published var pending = ""
     @Published var metrics = ""
     @Published var welcome = false
@@ -36,7 +38,16 @@ final class Book: ObservableObject {
                 try await work()
                 stage = ""
             } catch {
-                if Task.isCancelled || error is CancellationError { self.error = "中止しました。" }
+                if Task.isCancelled || error is CancellationError { self.error = "中止しました。未完了の文章は保存していません。" }
+                else if let storage = error as? StoryError {
+                    switch storage {
+                    case .Conflict: self.error = "物語が更新されました。アプリを開き直してください。"
+                    case .Unsupported: self.error = "この保存形式に対応していません。アプリを更新してください。"
+                    case .Limit: self.error = "この試作の往復上限に達しました。"
+                    case .Empty: self.error = "空の文章は保存できません。"
+                    case .Storage: self.error = "物語を読み書きできません。端末の空き容量を確認してください。"
+                    }
+                }
                 else if let known = error as? Failure { self.error = known.localizedDescription }
                 else if let network = error as? URLError { self.error = "通信に失敗しました（\(network.errorCode)）。" }
                 else if error is DecodingError { self.error = "応答の形式を確認できません。" }
@@ -50,7 +61,7 @@ final class Book: ObservableObject {
         run("端末の登録を確認中") {
             self.vault = try Vault.load()
             self.loaded = true
-            if self.vault.session != nil { try await self.catalog() }
+            if self.vault.session != nil { try await self.resumeStory() }
         }
     }
 
@@ -66,8 +77,19 @@ final class Book: ObservableObject {
             self.vault.session = try tokens.session(registration)
             try self.vault.save()
             self.welcome = !self.vault.welcomed
-            try await self.catalog()
+            try await self.resumeStory()
         }
+    }
+
+    func resumeStory() async throws {
+        guard let session = vault.session else { throw Failure("再接続してください。") }
+        stage = "保存した物語を確認中"
+        let file = LocalStory(subject: session.account.subject)
+        let saved = try await file.load()
+        local = file
+        story = saved
+        draft = saved.messages.isEmpty ? Self.seed : ""
+        try await catalog()
     }
 
     func session() async throws -> Session {
@@ -90,12 +112,17 @@ final class Book: ObservableObject {
     func disconnect() {
         run("接続を解除中") {
             let session = self.vault.session
-            self.vault.session = nil
+            var disconnected = self.vault
+            disconnected.session = nil
+            try disconnected.save()
+            self.vault = disconnected
             self.choices = []
             self.model = ""
             self.consent = false
-            self.reset()
-            try self.vault.save()
+            self.local = nil
+            self.story = nil
+            self.metrics = ""
+            self.draft = Self.seed
             if let session {
                 do { try await Service.revoke(session) }
                 catch { throw Failure("端末から切断しました。失効はChatGPTの設定で確認してください。") }
@@ -104,24 +131,31 @@ final class Book: ObservableObject {
     }
 
     func reset() {
-        history = []
-        metrics = ""
-        draft = Self.seed
-        error = ""
+        guard let local, let story else { return }
+        run("保存した物語を消去中") {
+            self.story = try await local.reset(story)
+            self.metrics = ""
+            self.draft = Self.seed
+            self.consent = false
+        }
     }
 
     func send() {
         let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !busy, !text.isEmpty, text.count <= 2000, consent, !model.isEmpty, history.count < 20 else { return }
+        guard !busy, !text.isEmpty, text.count <= 2000, consent, !model.isEmpty, let local, let story else { return }
         generating = true
         run("物語を生成中") {
-            let input = self.history + [Entry(role: "user", content: text)]
-            let payload = Service.Payload(model: self.model, input: input)
-            let (story, elapsed) = try await Service.generate(self.session(), payload: payload) { self.pending = $0 }
+            let turn = try await local.prepare(story, text: text)
             try Task.checkCancellation()
-            self.history = input + [Entry(role: "assistant", content: story.text)]
+            let input = turn.input().map { Entry(role: $0.role, content: $0.content) }
+            let payload = Service.Payload(model: self.model, input: input)
+            let (response, elapsed) = try await Service.generate(self.session(), payload: payload) { self.pending = $0 }
+            try Task.checkCancellation()
+            self.generating = false
+            self.stage = "物語を保存中"
+            self.story = try await local.finish(turn, stream: response)
             self.draft = ""
-            self.metrics = String(format: "初動 %.2f秒　完了 %.2f秒", story.first ?? elapsed, elapsed) + "\n" + story.tokens
+            self.metrics = String(format: "初動 %.2f秒　完了 %.2f秒", response.first ?? elapsed, elapsed) + "\n" + response.tokens
         }
     }
 
@@ -144,7 +178,7 @@ struct Reader: View {
                         HStack {
                             Label("Lorelia", systemImage: "moon.stars").font(.title.bold())
                             Spacer()
-                            Text("PHASE 0-B").font(.caption.monospaced()).foregroundStyle(.secondary)
+                            Text("PHASE 1").font(.caption.monospaced()).foregroundStyle(.secondary)
                         }
                         Color.clear.frame(height: 1).id("top")
                         if !book.error.isEmpty {
@@ -191,7 +225,7 @@ struct Reader: View {
                     Text("門を閉ざしたばかりの、月末の夕暮れ。\n聞き覚えのある声が、門の向こうから響く。").font(.callout)
                 }.foregroundStyle(.white).padding(20)
             }.frame(minHeight:230).clipShape(RoundedRectangle(cornerRadius:18))
-            Text("あなたは北門の見習い番兵。iPhoneだけで認証と物語の生成を試します。")
+            Text("あなたは北門の見習い番兵。物語は一往復ごとにこのiPhoneに保存されます。")
             Text("接続に使うアカウント情報と認証情報は、この端末のキーチェーンに保存します。送信するまでは物語を生成しません。").font(.footnote)
             if !book.vault.accounts.isEmpty {
                 Picker("接続先", selection: $selection) {
@@ -213,18 +247,28 @@ struct Reader: View {
                 Text("ChatGPTプランを使用中").font(.caption)
                 Spacer()
                 Button("切断") { confirmDisconnect = true }.disabled(book.busy)
-                    .confirmationDialog("会話を消去して切断しますか？", isPresented: $confirmDisconnect, titleVisibility: .visible) {
+                    .confirmationDialog("接続を解除しますか？ 物語は端末に残り、同じアカウントで再開できます。", isPresented: $confirmDisconnect, titleVisibility: .visible) {
                         Button("切断", role:.destructive) { book.disconnect() }
                     }
             }
             Link("利用状況と上限を確認 ↗", destination: URL(string:"https://chatgpt.com/settings/usage")!)
-            if book.choices.isEmpty {
+            if book.story == nil {
+                Button("物語を再読み込み") { book.run("保存を確認中") { try await book.resumeStory() } }.disabled(book.busy)
+            } else if book.choices.isEmpty {
                 Button("モデルを再取得") { book.run("モデル取得") { try await book.catalog() } }.disabled(book.busy)
             } else {
                 Picker("モデル", selection:$book.model) {
                     ForEach(book.choices, id:\.slug) { Text($0.display_name ?? $0.slug).tag($0.slug) }
                 }.disabled(book.busy)
-                Text("北門の夜").font(.title2.bold())
+            }
+            if let saved = book.story {
+                HStack {
+                    Text("北門の夜").font(.title2.bold())
+                    Spacer()
+                    if !book.history.isEmpty {
+                        Label("端末に保存済み", systemImage:"checkmark.circle").font(.caption).foregroundStyle(pine)
+                    }
+                }
                 ForEach(book.history.indices, id:\.self) { i in
                     let line = book.history[i]
                     if line.role == "user" { Text(line.content).font(.callout).padding().background(pine.opacity(0.09), in: RoundedRectangle(cornerRadius:12)) }
@@ -232,29 +276,31 @@ struct Reader: View {
                 }
                 if !book.pending.isEmpty { Text(book.pending).lineSpacing(7) }
                 if !book.metrics.isEmpty { Text(book.metrics).font(.caption.monospacedDigit()) }
-                if book.history.count < 20 {
+                if book.history.count / 2 < Int(saved.turnLimit) {
                     TextField("あなたの台詞や行動", text:$book.draft, axis:.vertical)
                         .lineLimit(2...7).textFieldStyle(.roundedBorder).focused($typing).disabled(book.busy)
                     if !book.consent || book.history.isEmpty {
-                        Toggle("会話と演技指示をOpenAIに送信することに同意します。利用枠と、設定によっては追加クレジットを消費します。", isOn:$book.consent)
+                        Toggle("保存済みの会話、今回の入力と演技指示をOpenAIに送信することに同意します。利用枠と、設定によっては追加クレジットを消費します。", isOn:$book.consent)
                             .font(.footnote).disabled(book.busy)
                     }
                     if book.generating { Button("生成を停止") { book.stop() } }
                     else {
                         Button { typing = false; book.send() } label: { Text("送信").frame(maxWidth:.infinity) }
                             .buttonStyle(.borderedProminent)
-                            .disabled(book.busy || !book.consent || book.draft.count > 2000 || book.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
+                            .disabled(book.busy || book.model.isEmpty || !book.consent || book.draft.count > 2000 || book.draft.trimmingCharacters(in:.whitespacesAndNewlines).isEmpty)
                     }
+                } else {
+                    Text("試作版の上限に達しました。保存した物語は引き続き読めます。").font(.callout)
                 }
                 HStack {
-                    Text("\(book.history.count / 2) / 10 往復")
+                    Text("\(book.history.count / 2) / \(saved.turnLimit) 往復")
                     Spacer()
                     Button("やり直す") { confirmReset = true }.disabled(book.busy)
-                        .confirmationDialog("この会話を消去しますか？", isPresented:$confirmReset, titleVisibility:.visible) {
+                        .confirmationDialog("この端末に保存した「北門の夜」を消去しますか？ 元に戻せません。", isPresented:$confirmReset, titleVisibility:.visible) {
                             Button("消去してやり直す", role:.destructive) { book.reset() }
                         }
                 }.font(.footnote)
-                Text("会話はこの試作の起動中だけ保持します。").font(.footnote).id("end")
+                Text("完了した会話をこのiPhoneに保存します。下書きは保存されません。").font(.footnote).foregroundStyle(.secondary).id("end")
             }
         }
     }

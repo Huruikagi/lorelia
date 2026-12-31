@@ -24,7 +24,7 @@ jobs:
     if: github.ref == 'refs/heads/main' && github.repository == 'Huruikagi/lorelia'
     runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
     environment: ios-signing
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: ios
@@ -33,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Prepare Xcode project
-        run: bash prepare.sh
+        run: bash prepare.sh device
       - name: Sign and verify IPA
         env:
           IOS_P12: ${{ secrets.IOS_P12 }}
