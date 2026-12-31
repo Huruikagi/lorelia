@@ -71,7 +71,7 @@ jobs:
         continue-on-error: true
         run: |
           data=$(xcrun simctl get_app_container "$DEVICE" com.huruikagi.lorelia data)
-          for screen in cheeks mob-cheeks photo-crop photo-page photo-editor photo-prompt mobs mob-roster goblins goblins-dark portrait dialogue diagnostics outgoing recap performance rewrite index article editor archive time history progress settings settings-dark reading reading-dark index-dark; do
+          for screen in standard subtle subtle-dark cheeks mob-cheeks photo-crop photo-page photo-editor photo-prompt mobs mob-roster goblins goblins-dark portrait dialogue diagnostics outgoing recap performance rewrite index article editor archive time history progress settings settings-dark reading reading-dark index-dark; do
             file="$data/Library/Caches/wiki-$screen.png"
             if [[ -f "$file" ]]; then cp "$file" .; fi
           done

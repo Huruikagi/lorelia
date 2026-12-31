@@ -119,7 +119,7 @@ extension Book {
         guard canGenerate, let local, let story, story.world != nil, proposal == nil,
               screen == .current else { return }
         let opening = story.opening == nil
-        let text = draft.trimmed
+        let text = draft
         let direction = rewrite ? rewriteDirection : opening ? "" : self.direction
         guard (opening || rewrite || validTurn), direction.count <= 500 else { return }
         rewriting = rewrite

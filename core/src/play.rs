@@ -64,8 +64,8 @@ impl StoryStore {
     }
 
     pub fn prepare(&self, revision: String, prompt: String) -> Result<Arc<PendingTurn>> {
-        let prompt = prompt.trim();
-        if prompt.is_empty() {
+        let prompt = prompt.trim_matches([' ', '　', '\t']);
+        if prompt.trim().is_empty() {
             return Err(StoryError::Empty);
         }
         let state = self.checked(&revision)?;

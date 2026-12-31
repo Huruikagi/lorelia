@@ -36,6 +36,36 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(cast.speaker("ルカ「僕だ」"), presets[1])
     }
 
+    func testHiddenNameMovesOnlyItsOwnLinkToTheFace() throws {
+        var world = try sample()
+        let raw = "  ミナ ： 「北門へ急いで、ミナ！」\nミナ:「走って」\nミナが走る。\n旅人「誰？」"
+        let links = TranscriptLinks.annotate(raw, pages: world.pages, turn: 7)
+        let cast = SceneCast(world)
+        for style in TermStyle.allCases {
+            let styled = style.apply(to: links)
+            let blocks = cast.blocks(styled, hideNames: true)
+            XCTAssertEqual(blocks.count, 3)
+            guard blocks.count == 3 else { return }
+            XCTAssertEqual(blocks[0].hiddenName, "ミナ")
+            XCTAssertEqual(String(blocks[0].text.characters), "「北門へ急いで、ミナ！」")
+            XCTAssertEqual(String(blocks[1].text.characters), "「走って」")
+            XCTAssertNil(blocks[1].speakerLink)
+            XCTAssertEqual(String(blocks[2].text.characters), "ミナが走る。\n旅人「誰？」")
+            XCTAssertEqual(blocks[0].speakerLink?.path, style == .off ? nil : "/7/" + world.player)
+            let inside = blocks[0].text.runs.compactMap { $0.link?.path }
+            XCTAssertEqual(inside, style == .off ? [] : ["/7/" + world.pages[1].id])
+            XCTAssertEqual(styled.runs.contains { $0.underlineStyle != nil }, style == .standard)
+        }
+        XCTAssertEqual(String(links.characters), raw)
+        XCTAssertEqual(cast.blocks(links).map { String($0.text.characters) }.joined(separator: "\n"), raw)
+        var twin = world.pages[0]
+        twin.id = UUID().uuidString
+        world.replacePage(twin)
+        let ambiguous = SceneCast(world).blocks(links, hideNames: true)
+        XCTAssertEqual(ambiguous.count, 1)
+        XCTAssertEqual(ambiguous.first?.text, links)
+    }
+
     func testPortraitEditsAndArchivedCastSurviveReopening() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -300,7 +330,11 @@ final class WikiTests: XCTestCase {
             .environment(\.portraitSource, source).tint(.pine)
         let editor = WikiEditor(book: book, page: person) { _ in }.environment(\.portraitSource, source)
         let boy = try XCTUnwrap(mobStyles().first { $0.name == "少年" })
+        let preview = DialoguePreview().padding(18).background(Color.paper).readingAppearance()
         let screens: [(String, AnyView)] = [
+            ("subtle", AnyView(preview)),
+            ("subtle-dark", AnyView(preview)),
+            ("standard", AnyView(preview)),
             ("cheeks", AnyView(AvatarEditor(parts: avatarPresets()[0], showCheeks: true) { _ in })),
             ("mob-cheeks", AnyView(AvatarEditor(parts: boy.parts, mobName: boy.name, showCheeks: true) { _ in })),
             ("photo-crop", AnyView(PortraitImport(image: imported) { _ in })),
@@ -332,10 +366,15 @@ final class WikiTests: XCTestCase {
             ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))
         ]
         for (name, screen) in screens {
-            book.draft = name == "performance" ? "【台詞】もちろん信じてるよ。\n【行動】小さく笑う。\n【心の声】手紙のことは黙っていよう。" : "門のすき間から外をうかがう。"
+            book.draft = name == "performance" ? "「もちろん信じてるよ」\n小さく笑う。\n（手紙のことは黙っていよう）" : "門のすき間から外をうかがう。"
             book.direction = ["performance", "reading"].contains(name) ? "二人の沈黙を丁寧に描いて。" : ""
             book.rewriteDirection = "足音が聞こえるところで止めて。"
             let dark = name.hasSuffix("-dark")
+            let subtle = name.hasPrefix("subtle")
+            defaults.set(subtle, forKey: DisplayKey.subtleLinks)
+            defaults.set(!subtle, forKey: DisplayKey.speakerNames)
+            defaults.set(!subtle, forKey: DisplayKey.playerPortrait)
+            defaults.set((subtle ? (dark ? PortraitSize.large : .small) : .standard).rawValue, forKey: DisplayKey.portraitSize)
             defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
             defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
             defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
@@ -358,7 +397,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if subtle || name == "standard" || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {

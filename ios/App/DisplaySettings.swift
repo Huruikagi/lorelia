@@ -28,6 +28,33 @@ enum ReadingTheme: String, CaseIterable {
     }
 }
 
+struct DialoguePreview: View {
+    private static let cast: SceneCast = {
+        var cast = SceneCast()
+        let presets = avatarPresets()
+        cast.names["ミナ"] = presets[5]
+        cast.player = presets[0]
+        return cast
+    }()
+    private static let pages = ["ミナ", "北門", "白銀騎士団"].map {
+        WikiPage(id: $0, title: $0, category: "見本", avatar: [], photo: nil, sections: [])
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Label("プレビュー", systemImage: "text.book.closed")
+                .font(.caption.bold()).foregroundStyle(Color.pine)
+            Dialogue(text: TranscriptLinks.annotate("ミナ：「北門で白銀騎士団が待ってるよ」\n遠くで鐘が鳴った。",
+                                                      pages: Self.pages, turn: 0), cast: Self.cast)
+            Dialogue(text: TranscriptLinks.annotate("「北門だね」\n私はそっと扉を開けた。",
+                                                      pages: Self.pages, turn: 0), cast: Self.cast, player: true)
+        }
+        .environment(\.openURL, OpenURLAction { _ in .discarded })
+        .padding(16)
+        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
+    }
+}
+
 enum ReadingSize: String, CaseIterable {
     case small, standard, large, extra
 
@@ -98,6 +125,7 @@ extension Color {
     static let paper = adaptive(0xF9F6F0, 0x10191C)
     static let surface = adaptive(0xFFFFFF, 0x1D2A2E)
     static let pine = adaptive(0x0F524F, 0x8CD9C6)
+    static let quietLink = adaptive(0x365651, 0xB3D8CD)
     static let reply = adaptive(0xE4EAE4, 0x223D3C)
     static let warningText = adaptive(0xA73029, 0xFF9C92)
     static let cover = adaptive(0x0F524F, 0x205952)
@@ -110,6 +138,76 @@ enum DisplayKey {
     static let gap = "display.gap"
     static let terms = "display.terms"
     static let portraits = "display.portraits"
+    static let portraitSize = "display.portraitSize"
+    static let playerPortrait = "display.playerPortrait"
+    static let speakerNames = "display.speakerNames"
+    static let subtleLinks = "display.subtleLinks"
+}
+
+enum PortraitSize: String, CaseIterable {
+    case small, standard, large
+
+    var title: String {
+        switch self {
+        case .small: "小"
+        case .standard: "標準"
+        case .large: "大"
+        }
+    }
+
+    var points: CGFloat {
+        switch self {
+        case .small: 32
+        case .standard: 40
+        case .large: 52
+        }
+    }
+}
+
+enum TermStyle: String, CaseIterable {
+    case standard = "標準", subtle = "控えめ", off = "オフ"
+
+    func apply(to source: AttributedString) -> AttributedString {
+        guard self != .standard else { return source }
+        var text = source
+        for run in source.runs where run.link != nil {
+            text[run.range].underlineStyle = nil
+            if self == .off {
+                text[run.range].link = nil
+            } else {
+                text[run.range].foregroundColor = Color.quietLink
+            }
+        }
+        return text
+    }
+}
+
+struct DialoguePreferences: DynamicProperty {
+    @AppStorage(DisplayKey.portraits) var portraits = true
+    @AppStorage(DisplayKey.portraitSize) var size = PortraitSize.standard
+    @AppStorage(DisplayKey.playerPortrait) var player = true
+    @AppStorage(DisplayKey.speakerNames) var names = true
+    // Retain the old enable switch so existing "off" preferences still work.
+    @AppStorage(DisplayKey.terms) var terms = true
+    @AppStorage(DisplayKey.subtleLinks) var subtle = false
+
+    var style: TermStyle {
+        get { terms ? (subtle ? .subtle : .standard) : .off }
+        nonmutating set {
+            subtle = newValue == .subtle
+            terms = newValue != .off
+        }
+    }
+
+    var isDefault: Bool { portraits && player && names && size == .standard && style == .standard }
+
+    func reset() {
+        portraits = true
+        player = true
+        names = true
+        size = .standard
+        style = .standard
+    }
 }
 
 // Each presentation has its own preferred color scheme. AppStorage keeps
@@ -168,8 +266,7 @@ struct DisplaySettings: View {
     @AppStorage(DisplayKey.theme) private var theme = ReadingTheme.system
     @AppStorage(DisplayKey.size) private var size = ReadingSize.standard
     @AppStorage(DisplayKey.gap) private var gap = ReadingGap.standard
-    @AppStorage(DisplayKey.terms) private var terms = true
-    @AppStorage(DisplayKey.portraits) private var portraits = true
+    private var dialogue = DialoguePreferences()
     @Environment(\.dynamicTypeSize) private var dynamicType
 
     var body: some View {
@@ -185,26 +282,29 @@ struct DisplaySettings: View {
                 }
                 control("文字サイズ", choices: ReadingSize.allCases, selection: $size, title: \.title)
                 control("行間", choices: ReadingGap.allCases, selection: $gap, title: \.title)
-                VStack(alignment: .leading, spacing: 14) {
-                    Label("プレビュー", systemImage: "text.book.closed")
-                        .font(.caption.bold()).foregroundStyle(Color.pine)
-                    StoryText("北門の向こうで、鐘が三度鳴った。\n霧の中から、小さな灯りがこちらへ近づいてくる。")
-                    StoryText("「約束の時間だね」\n私はそっと門を押し開けた。", player: true)
+                Toggle("本編と履歴の人物アイコン", isOn: dialogue.$portraits)
+                    .font(.headline)
+                if dialogue.portraits {
+                    control("アイコンの大きさ", choices: PortraitSize.allCases, selection: dialogue.$size, title: \.title)
+                    Toggle("自分の発言に主人公のアイコンを表示", isOn: dialogue.$player)
+                    Toggle("アイコンの横に話者名を表示", isOn: dialogue.$names)
                 }
-                .environment(\.storyType, StoryType(size: size, gap: gap))
-                .padding(16)
-                .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
-                Text("文字サイズはiPhoneの設定を基準に調整します。本編と履歴の本文、あなたの台詞や行動に反映されます。この端末ではどの世界でも同じ設定で読めます。")
+                VStack(alignment: .leading, spacing: 8) {
+                    control("本編の用語リンク", choices: TermStyle.allCases,
+                            selection: Binding(get: { dialogue.style }, set: { dialogue.style = $0 }), title: \.rawValue)
+                    Text("「控えめ」は下線を消します。色の付いた名前や、名前の代わりに表示される顔をタップすると、その場面の設定を開けます。")
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                DialoguePreview()
+                    .environment(\.storyType, StoryType(size: size, gap: gap))
+                Text("設定はこの端末のすべての世界で使います。文字サイズはiPhoneの設定が基準です。")
                     .font(.footnote).foregroundStyle(.secondary)
-                Toggle("本編と履歴の人物アイコン", isOn: $portraits)
-                Toggle("本編の用語リンク", isOn: $terms)
                 Button("初期設定に戻す", systemImage: "arrow.counterclockwise") {
                     theme = .system
                     size = .standard
                     gap = .standard
-                    terms = true
-                    portraits = true
-                }.disabled(theme == .system && size == .standard && gap == .standard && terms && portraits)
+                    dialogue.reset()
+                }.disabled(theme == .system && size == .standard && gap == .standard && dialogue.isDefault)
             }.padding(20)
         }
         .background(Color.paper)

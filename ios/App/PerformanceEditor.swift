@@ -1,32 +1,12 @@
 import SwiftUI
 
-// The same labels stay readable in the original text, search results and rewrites.
-enum PerformanceCue: String, CaseIterable {
-    case speech = "台詞", action = "行動", thought = "心の声", free = "自由"
-
-    var marker: String { "【\(rawValue)】" }
-
-    func appending(to text: String) -> String {
-        if let empty = Self.allCases.first(where: { text.hasSuffix($0.marker) }) {
-            return String(text.dropLast(empty.marker.count)) + marker
-        }
-        return text + (text.isEmpty || text.hasSuffix("\n") ? "" : "\n") + marker
-    }
-
-    static func valid(_ text: String) -> Bool {
-        guard text.count <= 2000 else { return false }
-        let content = allCases.reduce(text) { $0.replacingOccurrences(of: $1.marker, with: "") }
-        return !content.trimmed.isEmpty
-    }
-}
-
 struct DraftWarning: View {
     @ObservedObject var book: Book
 
     var body: some View {
         Group {
             if book.draft.count > 2000 {
-                Text("台詞や行動は印を含めて2,000字以内で入力してください。")
+                Text("台詞や行動は括弧を含めて2,000字以内で入力してください。")
             } else if book.direction.count > 500 {
                 Text("演出は500字以内で入力してください。")
             }
@@ -59,25 +39,28 @@ private struct DirectionField: View {
 
 struct PerformanceEditor: View {
     @ObservedObject var book: Book
-    @FocusState private var writing: Bool
 
     var body: some View {
         Form {
             Section {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 64))], spacing: 8) {
+                HStack(spacing: 10) {
                     ForEach(PerformanceCue.allCases, id: \.self) { cue in
                         Button {
-                            book.draft = cue.appending(to: book.draft)
-                            writing = true
+                            book.draftCursor.insert(cue, draft: $book.draft)
                         } label: {
-                            Text(cue.rawValue).font(.subheadline).frame(maxWidth: .infinity)
+                            Text(cue == .speech ? "「台詞」" : "（心の声）").frame(maxWidth: .infinity, minHeight: 30)
                         }
-                        .buttonStyle(.bordered).controlSize(.small)
-                        .accessibilityLabel("\(cue.rawValue)を末尾に追加")
+                        .buttonStyle(.bordered)
+                        .accessibilityLabel("\(cue.rawValue)の括弧を挿入")
                     }
                 }
-                TextField("あなたの台詞や行動", text: $book.draft, axis: .vertical)
-                    .lineLimit(4...10).focused($writing)
+                DraftField(text: $book.draft, cursor: book.draftCursor, expanded: true)
+                    .overlay(alignment: .topLeading) {
+                        if book.draft.isEmpty {
+                            Text("「信じてるよ」そう言って笑う。\n（本当は少し怖い）")
+                                .foregroundStyle(.tertiary).padding(9).allowsHitTesting(false)
+                        }
+                    }
             } header: {
                 HStack {
                     Text("演技の下書き")
@@ -85,7 +68,7 @@ struct PerformanceEditor: View {
                     Text("\(book.draft.count) / 2,000").monospacedDigit()
                 }
             } footer: {
-                Text("末尾に印を追加します。次の印までが同じ区分です。心の声は相手に聞こえない内心としてAIに伝えます。印を使わず自由にも書けます。")
+                Text("短い返事や行動はそのまま書けます。「台詞」と一緒に書くと、括弧の外は地の文になります。（心の声）は相手に聞こえない内心としてAIに伝えます。")
             }
             DirectionField(text: $book.direction)
             DraftWarning(book: book)

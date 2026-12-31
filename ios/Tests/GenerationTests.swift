@@ -1,4 +1,6 @@
 import XCTest
+import SwiftUI
+import UIKit
 import UserNotifications
 @testable import Lorelia
 
@@ -79,15 +81,42 @@ final class GenerationTests: XCTestCase {
         XCTAssertTrue(book.draft.isEmpty)
     }
 
+    @MainActor func testInsertingQuotesAtCursorAndAroundSelection() {
+        let start = "🌙夜だ。"
+        let (words, caret) = PerformanceCue.speech.inserting(in: start, at: NSRange(location: 2, length: 0))
+        XCTAssertEqual(words, "🌙「」夜だ。")
+        XCTAssertEqual(caret, NSRange(location: 3, length: 0))
+        let (thought, selection) = PerformanceCue.thought.inserting(in: start, at: NSRange(location: 2, length: 2))
+        XCTAssertEqual(thought, "🌙（夜だ）。")
+        XCTAssertEqual(selection, NSRange(location: 3, length: 2))
+        let (end, _) = PerformanceCue.speech.inserting(in: "返事", at: NSRange(location: 90, length: 0))
+        XCTAssertEqual(end, "返事「」")
+    }
+
+    @MainActor func testCursorMovesBetweenComposerAndPerformanceSheet() {
+        let cursor = DraftCursor()
+        let composer = UITextView()
+        var text = "🌙夜だ。"
+        composer.text = text
+        composer.selectedRange = NSRange(location: 2, length: 0)
+        cursor.remember(composer)
+        let editor = UITextView()
+        editor.text = text
+        cursor.editor = editor
+        cursor.insert(.thought, draft: Binding(get: { text }, set: { text = $0 }))
+        XCTAssertEqual(text, "🌙（）夜だ。")
+        XCTAssertEqual(editor.selectedRange, NSRange(location: 3, length: 0))
+        XCTAssertEqual(cursor.selection(in: text), editor.selectedRange)
+        XCTAssertEqual(cursor.selection(in: "新規"), NSRange(location: 2, length: 0))
+    }
+
     @MainActor func testPerformanceAndDirectionHaveDifferentLifetimes() {
         let book = Book()
         XCTAssertTrue(PerformanceCue.valid("従来の自由入力"))
         XCTAssertFalse(PerformanceCue.valid("【台詞】\n【行動】　【心の声】"))
-        let words = PerformanceCue.speech.appending(to: "") + "信じてるよ"
-        let gesture = PerformanceCue.action.appending(to: words) + "笑う"
-        let draft = PerformanceCue.thought.appending(to: gesture) + "手紙のことは黙っていよう"
-        XCTAssertEqual(draft, "【台詞】信じてるよ\n【行動】笑う\n【心の声】手紙のことは黙っていよう")
-        XCTAssertEqual(PerformanceCue.free.appending(to: "【台詞】"), "【自由】")
+        XCTAssertFalse(PerformanceCue.valid("「」\n（　）"))
+        XCTAssertTrue(PerformanceCue.valid("（黙っていよう）"))
+        let draft = "「信じてるよ」\n笑う。\n（手紙のことは黙っていよう）"
         book.draft = draft
         book.direction = String(repeating: "夜", count: 501)
         XCTAssertFalse(book.validTurn)

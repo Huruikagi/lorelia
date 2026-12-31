@@ -356,3 +356,45 @@ fn ten_thousand_turns_keep_a_small_prompt() {
         17
     );
 }
+
+#[test]
+fn novel_input_survives_history_search_and_rewrite() {
+    let db = fixture();
+    let mut state = db.snapshot().unwrap();
+    for prompt in [
+        "信じてるよ",
+        "「信じてるよ」",
+        "（本当かな……）",
+        "信じてるよ（嘘だけど）",
+        "「信じてるよ」そう言って笑う。",
+        "黙って窓の外を見る。",
+        "\n「行く」\n微笑む。\n（待って）\n",
+    ] {
+        let turn = db.prepare(state.revision, prompt.into()).unwrap();
+        let request = turn.request();
+        assert_eq!(request.input.last().unwrap().content, prompt);
+        assert!(request.instructions.contains("本人だけの心の声"));
+        state = db
+            .commit_scene(turn, response("彼女が頷く。", "頷いた。"))
+            .unwrap();
+        let history = db
+            .history(state.revision.clone(), state.turn_count, String::new())
+            .unwrap();
+        assert_eq!(history[0].prompt, prompt);
+        let retry = db.rewrite(state.revision.clone()).unwrap();
+        assert_eq!(retry.request().input.last().unwrap().content, prompt);
+    }
+    let thought = format!(
+        "「大丈夫」そう言って笑う。（{}封蝋{}）",
+        "遠く".repeat(320),
+        "近く".repeat(320)
+    );
+    let turn = db.prepare(state.revision, thought).unwrap();
+    let state = db.commit(turn, "夜が明ける".into()).unwrap();
+    let next = db.prepare(state.revision, "思い出す".into()).unwrap();
+    let search = db.lookup(next, r#"【検索】["封蝋"]"#.into()).unwrap();
+    let context = &search.input[0].content;
+    assert!(!context.contains("【行動】"));
+    assert!(context.contains("（…遠く") && context.contains("近く…）"));
+    assert!(search.instructions.contains("共有された事実"));
+}

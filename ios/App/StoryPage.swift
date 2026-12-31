@@ -4,7 +4,6 @@ struct StoryPage: View {
     @ObservedObject var book: Book
     let story: StorySnapshot
     let opening: String
-    @FocusState private var typing: Bool
     @State private var archive: SceneRecord?
     @State private var history = false
     @State private var recap = false
@@ -26,12 +25,10 @@ struct StoryPage: View {
     @State private var visibleMessage: Int?
     @State private var didPosition = false
     @State private var readingAnchor: Int?
-    @State private var originalType = StoryType()
-    @Environment(\.storyType) private var storyType
     private var skipped: Int { Int(story.turnCount) - story.messages.count / 2 }
 
     private var historyButton: some View {
-        Button { typing = false; history = true } label: {
+        Button { book.draftCursor.finishTyping(); history = true } label: {
             Label("履歴", systemImage: "clock.arrow.circlepath")
         }.disabled(book.busy)
     }
@@ -53,8 +50,7 @@ struct StoryPage: View {
             composer
         }
         .task(id: linkRevision) {
-            links = TranscriptLinks()
-            guard terms || portraits, let local = book.local else { return }
+            guard terms || portraits, let local = book.local else { links = TranscriptLinks(); return }
             if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled { links = result }
         }
         .sheet(item: $article) { item in ArticleSheet(item: item) }
@@ -106,7 +102,7 @@ struct StoryPage: View {
                         }
                     }
                     if let outgoing = book.outgoing {
-                        Dialogue(text: AttributedString(outgoing.trimmed),
+                        Dialogue(text: AttributedString(outgoing),
                                  cast: story.world.map { SceneCast($0) } ?? SceneCast(), player: true)
                     }
                     if !book.pending.isEmpty {
@@ -153,8 +149,7 @@ struct StoryPage: View {
             .onChange(of: book.panel) { old, current in
                 if current == .display {
                     readingAnchor = visibleMessage
-                    originalType = storyType
-                } else if old == .display, originalType != storyType, let readingAnchor {
+                } else if old == .display, let readingAnchor {
                     proxy.scrollTo(readingAnchor, anchor: .top)
                 }
             }
@@ -177,19 +172,19 @@ struct StoryPage: View {
             HStack {
                 historyButton
                 Spacer()
-                Button("あらすじ") { typing = false; recap = true }.disabled(book.busy)
+                Button("あらすじ") { book.draftCursor.finishTyping(); recap = true }.disabled(book.busy)
                 Spacer()
-                Button { typing = false; book.suggest() } label: {
+                Button { book.draftCursor.finishTyping(); book.suggest() } label: {
                     Label("候補", systemImage: "lightbulb")
                 }.disabled(!book.canGenerate)
                 Spacer()
-                Button { typing = false; book.panel = .rewrite } label: {
+                Button { book.draftCursor.finishTyping(); book.panel = .rewrite } label: {
                     Label("再生成", systemImage: "arrow.clockwise")
                 }.disabled(!book.canGenerate)
             }.font(.subheadline)
             if !book.direction.trimmed.isEmpty && book.outgoing == nil {
                 HStack {
-                    Button { typing = false; book.panel = .performance } label: {
+                    Button { book.draftCursor.finishTyping(); book.panel = .performance } label: {
                         Label("演出　" + book.direction.trimmed, systemImage: "film")
                             .lineLimit(1).truncationMode(.tail)
                     }
@@ -199,12 +194,19 @@ struct StoryPage: View {
                 }.font(.footnote).padding(.horizontal, 4)
             }
             HStack(alignment: .bottom) {
-                Button { typing = false; book.panel = .performance } label: {
+                Button { book.draftCursor.finishTyping(); book.panel = .performance } label: {
                     Image(systemName: "plus.circle").font(.title2).frame(width: 34, height: 36)
                 }.accessibilityLabel("演技の書き分けと演出")
-                TextField("あなたの台詞や行動", text: $book.draft, axis: .vertical)
-                    .lineLimit(1...5).focused($typing).textFieldStyle(.roundedBorder)
-                Button { typing = false; book.play() } label: {
+                DraftField(text: $book.draft, cursor: book.draftCursor)
+                    .frame(maxWidth: .infinity)
+                    .overlay(alignment: .leading) {
+                        if book.draft.isEmpty {
+                            Text("あなたの台詞や行動").lineLimit(1).foregroundStyle(.tertiary)
+                                .padding(.leading, 9).allowsHitTesting(false)
+                        }
+                    }
+                    .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+                Button { book.draftCursor.finishTyping(); book.play() } label: {
                     Image(systemName: "arrow.up.circle.fill").font(.largeTitle)
                 }.accessibilityLabel("送信")
                     .disabled(!book.canGenerate || !book.validTurn)

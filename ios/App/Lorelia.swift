@@ -29,6 +29,7 @@ final class Book: ObservableObject {
     @Published var request = ""
     @Published var proposal: World?
     @Published var pageProposal: WikiPage?
+    let draftCursor = DraftCursor()
     @Published var draft = ""
     @Published var direction = ""
     @Published var rewriteDirection = ""

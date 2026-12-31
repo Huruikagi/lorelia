@@ -36,9 +36,11 @@ struct SceneCast {
         let portrait: [UInt32]?
         var mob: MobPortrait? = nil
         var photo: String? = nil
+        var hiddenName: String?
+        var speakerLink: URL?
     }
 
-    func blocks(_ text: AttributedString) -> [Block] {
+    func blocks(_ text: AttributedString, hideNames: Bool = false) -> [Block] {
         var result: [Block] = []
         let chars = text.characters
         var start = chars.startIndex
@@ -53,7 +55,19 @@ struct SceneCast {
                         result.append(Block(text: AttributedString(prose), portrait: nil))
                     }
                 }
-                result.append(Block(text: AttributedString(text[line..<end]), portrait: parts, mob: mobs[label], photo: photos[label]))
+                var body = line
+                var link: URL?
+                if hideNames, let quote = chars[line..<end].firstIndex(of: "「") {
+                    // Only transfer the hidden name's own link, never one in the speech.
+                    let prefix = AttributedString(text[line..<quote])
+                    for run in prefix.runs where run.link != nil {
+                        if String(prefix[run.range].characters) == label { link = run.link }
+                    }
+                    body = quote
+                }
+                result.append(Block(text: AttributedString(text[body..<end]), portrait: parts,
+                                    mob: mobs[label], photo: photos[label],
+                                    hiddenName: body == line ? nil : label, speakerLink: link))
                 start = next
             }
             line = next
@@ -70,33 +84,55 @@ struct Dialogue: View {
     let cast: SceneCast
     var player = false
     var editMob: ((MobPortrait) -> Void)? = nil
-    @AppStorage(DisplayKey.portraits) private var portraits = true
+    var preferences = DialoguePreferences()
 
     var body: some View {
-        if !portraits {
-            StoryText(text, player: player)
-        } else if player {
-            HStack(alignment: .top, spacing: 10) {
-                StoryText(text, player: true)
-                if let face = cast.player { Portrait(parts: face, size: 40, photo: cast.playerPhoto) }
-            }
-        } else {
-            let blocks = cast.blocks(text)
-            VStack(alignment: .leading, spacing: 12) {
-                ForEach(blocks.indices, id: \.self) { i in
-                    let block = blocks[i]
-                    HStack(alignment: .top, spacing: 10) {
-                        if let mob = block.mob, let editMob {
-                            Button { editMob(mob) } label: {
-                                Portrait(parts: mob.parts, size: 40).contentShape(Circle())
-                            }.buttonStyle(.plain).accessibilityLabel("\(mob.name)のアイコンを編集")
-                        } else if let face = block.portrait {
-                            Portrait(parts: face, size: 40, photo: block.photo)
+        let content = preferences.style.apply(to: text)
+        let size = preferences.size.points
+        Group {
+            if !preferences.portraits {
+                StoryText(content, player: player)
+            } else if player {
+                HStack(alignment: .top, spacing: 10) {
+                    StoryText(content, player: true)
+                    if preferences.player, let face = cast.player {
+                        Portrait(parts: face, size: size, photo: cast.playerPhoto)
+                    }
+                }
+            } else {
+                let blocks = cast.blocks(content, hideNames: !preferences.names)
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(blocks.indices, id: \.self) { i in
+                        let block = blocks[i]
+                        HStack(alignment: .top, spacing: 10) {
+                            if let face = block.portrait {
+                                icon(face, block: block, size: size)
+                            }
+                            StoryText(block.text).padding(.top, block.portrait == nil ? 0 : max(0, (size - 28) / 2))
                         }
-                        StoryText(block.text).padding(.top, block.portrait == nil ? 0 : 6)
                     }
                 }
             }
+        }
+        .tint(preferences.style == .subtle ? Color.quietLink : Color.pine)
+    }
+
+    @ViewBuilder private func icon(_ parts: [UInt32], block: SceneCast.Block, size: CGFloat) -> some View {
+        let portrait = Portrait(parts: parts, size: size, photo: block.photo)
+        let target = portrait.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
+        if let mob = block.mob, let editMob {
+            Button { editMob(mob) } label: { target }
+                .buttonStyle(.plain).accessibilityLabel("\(mob.name)のアイコンを編集")
+        } else if let name = block.hiddenName {
+            if let url = block.speakerLink {
+                Link(destination: url) { target }
+                    .buttonStyle(.plain).accessibilityLabel("\(name)の人物ページ")
+            } else {
+                ZStack { portrait }
+                    .accessibilityElement(children: .ignore).accessibilityLabel(name)
+            }
+        } else {
+            portrait
         }
     }
 }
