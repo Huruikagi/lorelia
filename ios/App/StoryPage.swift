@@ -78,17 +78,22 @@ struct StoryPage: View {
                         if book.rewriting { Label("再生成中", systemImage: "arrow.clockwise").font(.caption) }
                         StoryText(book.pending)
                     }
-                    if !book.metrics.isEmpty {
-                        DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
+                    if book.outgoing != nil || book.rewriting {
+                        Label("応答の完了後に保存します", systemImage: "hourglass")
+                            .font(.footnote).foregroundStyle(.secondary).id("end")
+                    } else {
+                        if !book.metrics.isEmpty {
+                            DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
+                        }
+                        if let clock = story.world?.timeline, !clock.at.isEmpty {
+                            Label(clock.date(clock.at), systemImage: "clock").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        HStack {
+                            Label("オートセーブ済み", systemImage: "checkmark.circle")
+                            Spacer()
+                            Text(turnLabel(story.turnCount))
+                        }.font(.footnote).foregroundStyle(Color.pine).id("end")
                     }
-                    if let clock = story.world?.timeline, !clock.at.isEmpty {
-                        Label(clock.date(clock.at), systemImage: "clock").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
-                    }
-                    HStack {
-                        Label("オートセーブ済み", systemImage: "checkmark.circle")
-                        Spacer()
-                        Text(turnLabel(story.turnCount))
-                    }.font(.footnote).foregroundStyle(Color.pine).id("end")
                 }.scrollTargetLayout().padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
