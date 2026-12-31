@@ -45,12 +45,13 @@ jobs:
           for runtime in sorted(devices, reverse=True):
               if ".iOS-27-" not in runtime:
                   continue
-              for phone in devices[runtime]:
-                  if phone["name"].startswith("iPhone"):
+              # simctl screenshot needs a display ID on the dual-display Duo.
+              for phone in sorted(devices[runtime], key=lambda item: item["name"] != "iPhone 17"):
+                  if phone["name"].startswith("iPhone") and not phone["name"].startswith("iPhone Duo"):
                       print(runtime, phone["name"], file=sys.stderr)
                       print(phone["udid"])
                       sys.exit(0)
-          sys.exit("No available iOS 27 iPhone simulator")')
+          sys.exit("No available single-display iOS 27 iPhone simulator")')
           echo "DEVICE=$device" >> "$GITHUB_ENV"
           xcodebuild -quiet -project Lorelia.xcodeproj -scheme Lorelia -derivedDataPath DerivedData \
             -destination "platform=iOS Simulator,id=$device" build-for-testing
