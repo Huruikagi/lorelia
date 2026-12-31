@@ -30,8 +30,15 @@ actor LocalStory {
         try database().snapshot()
     }
 
-    func prepare(_ state: StorySnapshot, text: String) throws -> PendingTurn {
-        try database().prepare(revision: state.revision, prompt: text)
+    func save(_ state: StorySnapshot, world: World) throws -> StorySnapshot {
+        try Task.checkCancellation()
+        return try database().saveWorld(revision: state.revision, world: world)
+    }
+
+    func prepare(_ state: StorySnapshot, text: String? = nil) throws -> PendingTurn {
+        let db = try database()
+        if let text { return try db.prepare(revision: state.revision, prompt: text) }
+        return try db.prepareOpening(revision: state.revision)
     }
 
     func finish(_ turn: PendingTurn, stream: StoryStream) throws -> StorySnapshot {

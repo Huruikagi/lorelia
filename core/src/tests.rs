@@ -8,7 +8,7 @@ fn open(dir: &tempfile::TempDir) -> Arc<StoryStore> {
 fn resume_after_reopening_file_and_build_next_input() {
     let dir = tempfile::tempdir().unwrap();
     let first = {
-        let db = open(&dir);
+        let db = started(&dir);
         let turn = db
             .prepare(db.snapshot().unwrap().revision, " 待って！ ".into())
             .unwrap();
@@ -17,8 +17,10 @@ fn resume_after_reopening_file_and_build_next_input() {
     let db = open(&dir);
     assert_eq!(first, db.snapshot().unwrap());
     let turn = db.prepare(first.revision, "私です".into()).unwrap();
-    let input = turn.input();
-    let pairs: Vec<_> = input
+    let input = turn.request().input;
+    assert!(input[0].content.contains("見習い"));
+    assert_eq!(input[1].content, "門が閉じた。");
+    let pairs: Vec<_> = input[2..]
         .iter()
         .map(|m| (m.role.as_str(), m.content.as_str()))
         .collect();
@@ -39,7 +41,7 @@ fn resume_after_reopening_file_and_build_next_input() {
 #[test]
 fn cancelled_or_empty_turn_does_not_advance() {
     let dir = tempfile::tempdir().unwrap();
-    let db = open(&dir);
+    let db = started(&dir);
     let before = db.snapshot().unwrap();
     assert!(matches!(
         db.prepare(before.revision.clone(), "　".into()),
@@ -59,7 +61,7 @@ fn cancelled_or_empty_turn_does_not_advance() {
 #[test]
 fn duplicate_and_late_reply_cannot_overwrite_a_reset() {
     let dir = tempfile::tempdir().unwrap();
-    let db = open(&dir);
+    let db = started(&dir);
     let other = open(&dir);
     let start = db.snapshot().unwrap();
     let turn = db.prepare(start.revision.clone(), "待つ".into()).unwrap();
@@ -84,7 +86,7 @@ fn duplicate_and_late_reply_cannot_overwrite_a_reset() {
 #[test]
 fn failed_write_rolls_back_and_allows_retry() {
     let dir = tempfile::tempdir().unwrap();
-    let db = open(&dir);
+    let db = started(&dir);
     let before = db.snapshot().unwrap();
     let pending = db.prepare(before.revision.clone(), "北門".into()).unwrap();
     db.lock()
@@ -106,7 +108,7 @@ fn failed_write_rolls_back_and_allows_retry() {
 #[test]
 fn limit_survives_relaunch_and_unknown_schema_is_not_overwritten() {
     let dir = tempfile::tempdir().unwrap();
-    let db = open(&dir);
+    let db = started(&dir);
     let mut state = db.snapshot().unwrap();
     for _ in 0..state.turn_limit {
         let turn = db.prepare(state.revision, "進む".into()).unwrap();
@@ -125,4 +127,116 @@ fn limit_survives_relaunch_and_unknown_schema_is_not_overwritten() {
         Err(StoryError::Unsupported)
     ));
     assert_eq!(db.snapshot().unwrap(), state);
+}
+
+fn world() -> World {
+    World {
+        title: "北門の夜".into(),
+        setting: "日没で閉門".into(),
+        player: "見習い".into(),
+        cast: "親しい行商人".into(),
+        situation: "日没の北門".into(),
+    }
+}
+
+fn started(dir: &tempfile::TempDir) -> Arc<StoryStore> {
+    let db = open(dir);
+    let draft = db
+        .save_world(db.snapshot().unwrap().revision, world())
+        .unwrap();
+    let opening = db.prepare_opening(draft.revision).unwrap();
+    db.commit(opening, "門が閉じた。".into()).unwrap();
+    db
+}
+
+#[test]
+fn world_generation_and_revision_do_not_enter_play_history() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let empty = db.snapshot().unwrap();
+    assert!(matches!(
+        db.prepare_opening(empty.revision.clone()),
+        Err(StoryError::WrongStage)
+    ));
+    let idea = plan_world("  夜の門  ".into(), None).unwrap();
+    assert!(idea.input[0].content.contains("夜の門"));
+    let parsed = parse_world(format!("```json\n{}\n```", world().encode().unwrap())).unwrap();
+    let draft = db.save_world(empty.revision, parsed.clone()).unwrap();
+    let edit = plan_world("設定相談だけの言葉".into(), Some(parsed.clone())).unwrap();
+    assert!(edit.input[0].content.contains("親しい行商人"));
+    assert_eq!(open(&dir).snapshot().unwrap(), draft);
+    assert!(matches!(
+        db.prepare(draft.revision.clone(), "行く".into()),
+        Err(StoryError::WrongStage)
+    ));
+    let late = db.prepare_opening(draft.revision.clone()).unwrap();
+    let mut changed = parsed.clone();
+    changed.cast = "薬師".into();
+    let edited = db.save_world(draft.revision, changed).unwrap();
+    assert_eq!(
+        db.commit(late, "遅れた冒頭".into()),
+        Err(StoryError::Conflict)
+    );
+    let opening = db.prepare_opening(edited.revision.clone()).unwrap();
+    let request = opening.request();
+    assert_eq!(request.input.len(), 1);
+    assert!(request.input[0].content.contains("薬師"));
+    assert!(!request.input[0].content.contains("行商人"));
+    assert!(!request.input[0].content.contains("設定相談"));
+    assert_eq!(open(&dir).snapshot().unwrap(), edited);
+    let played = db.commit(opening.clone(), "夕暮れ。".into()).unwrap();
+    assert!(played.messages.is_empty());
+    assert_eq!(played.opening.as_deref(), Some("夕暮れ。"));
+    assert_eq!(open(&dir).snapshot().unwrap(), played);
+    assert_eq!(db.commit(opening, "二重".into()), Err(StoryError::Conflict));
+    assert_eq!(
+        db.save_world(played.revision.clone(), parsed),
+        Err(StoryError::WrongStage)
+    );
+    let fresh = db.reset(played.revision).unwrap();
+    assert!(fresh.world.is_none() && fresh.opening.is_none());
+}
+
+#[test]
+fn bad_world_is_rejected_without_replacing_saved_data() {
+    assert_eq!(plan_world(" ".into(), None).unwrap_err(), StoryError::Empty);
+    for raw in [
+        "{}",
+        "途中",
+        r#"{"title":"題","setting":"舞台","player":"私","cast":[],"situation":"夜"}"#,
+    ] {
+        assert_eq!(parse_world(raw.into()), Err(StoryError::InvalidWorld));
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let draft = db
+        .save_world(db.snapshot().unwrap().revision, world())
+        .unwrap();
+    for title in ["　".into(), "題".repeat(61)] {
+        let bad = World { title, ..world() };
+        assert_eq!(
+            db.save_world(draft.revision.clone(), bad),
+            Err(StoryError::InvalidWorld)
+        );
+    }
+    assert_eq!(db.snapshot().unwrap(), draft);
+}
+
+#[test]
+fn phase_one_file_resets_only_once() {
+    let dir = tempfile::tempdir().unwrap();
+    Connection::open(dir.path().join("北門.sqlite3"))
+        .unwrap()
+        .execute_batch(
+            "CREATE TABLE story(slot INTEGER PRIMARY KEY, id TEXT NOT NULL);
+         CREATE TABLE turns(ordinal INTEGER PRIMARY KEY, prompt TEXT, reply TEXT);
+         INSERT INTO story VALUES(1, 'old'); INSERT INTO turns VALUES(1,'旧','履歴');
+         PRAGMA user_version = 1;",
+        )
+        .unwrap();
+    let db = open(&dir);
+    let clean = db.snapshot().unwrap();
+    assert!(clean.world.is_none() && clean.opening.is_none() && clean.messages.is_empty());
+    let draft = db.save_world(clean.revision, world()).unwrap();
+    assert_eq!(open(&dir).snapshot().unwrap(), draft);
 }

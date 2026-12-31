@@ -182,7 +182,13 @@ enum Service {
         let input: [Entry]
         let stream = true
         let store = false
-        let instructions = "日本語の対話型物語です。ユーザーは北門の見習い番兵。情景と他の人物を自然な台詞と動作で演じ、120〜250字ほどの小説で返してください。ユーザーの重大な決断は代行せず手前で止めてください。作中日時と規則を守り、選択肢や見出しは不要です。"
+        let instructions: String
+
+        init(model: String, request: Generation) {
+            self.model = model
+            instructions = request.instructions
+            input = request.input.map { Entry(role: $0.role, content: $0.content) }
+        }
     }
 
     @MainActor static func generate(_ session: Session, payload: Payload, update: @escaping (String) -> Void) async throws -> (StoryStream, Double) {

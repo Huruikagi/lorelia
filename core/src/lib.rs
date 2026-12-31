@@ -4,6 +4,8 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use uuid::Uuid;
 
 uniffi::setup_scaffolding!();
+mod world;
+pub use world::{Generation, World, parse_world, plan_world};
 
 const TURN_LIMIT: u32 = 10;
 
@@ -19,6 +21,10 @@ pub enum StoryError {
     Empty,
     #[error("Turn limit reached")]
     Limit,
+    #[error("Invalid world settings")]
+    InvalidWorld,
+    #[error("This action is unavailable at this stage")]
+    WrongStage,
 }
 
 impl From<rusqlite::Error> for StoryError {
@@ -35,9 +41,20 @@ pub struct StoryMessage {
     pub content: String,
 }
 
+impl StoryMessage {
+    fn user(content: String) -> Self {
+        Self {
+            role: "user".into(),
+            content,
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Eq, uniffi::Record)]
 pub struct StorySnapshot {
     pub revision: String,
+    pub world: Option<World>,
+    pub opening: Option<String>,
     pub messages: Vec<StoryMessage>,
     pub turn_limit: u32,
 }
@@ -46,13 +63,14 @@ pub struct StorySnapshot {
 #[derive(Debug, uniffi::Object)]
 pub struct PendingTurn {
     revision: String,
-    messages: Vec<StoryMessage>,
+    request: Generation,
+    prompt: Option<String>,
 }
 
 #[uniffi::export]
 impl PendingTurn {
-    pub fn input(&self) -> Vec<StoryMessage> {
-        self.messages.clone()
+    pub fn request(&self) -> Generation {
+        self.request.clone()
     }
 }
 
@@ -67,7 +85,15 @@ impl StoryStore {
     }
 
     fn read(db: &Connection) -> Result<StorySnapshot> {
-        let id: String = db.query_row("SELECT id FROM story WHERE slot = 1", [], |r| r.get(0))?;
+        let (id, data, opening): (String, Option<String>, Option<String>) = db.query_row(
+            "SELECT id, world, opening FROM story WHERE slot = 1",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        )?;
+        let world = data
+            .map(parse_world)
+            .transpose()
+            .map_err(|_| StoryError::Storage)?;
         let mut query = db.prepare("SELECT ordinal, prompt, reply FROM turns ORDER BY ordinal")?;
         let mut rows = query.query([])?;
         let mut messages = Vec::new();
@@ -85,6 +111,8 @@ impl StoryStore {
             });
         }
         Ok(StorySnapshot {
+            world,
+            opening,
             revision: format!("{id}:{}", messages.len() / 2),
             messages,
             turn_limit: TURN_LIMIT,
@@ -98,23 +126,29 @@ impl StoryStore {
     pub fn open(path: String) -> Result<Arc<Self>> {
         let mut db = Connection::open(path)?;
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
-        match tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))? {
-            0 => {
+        let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
+        match version {
+            0 | 1 => {
+                // Pre-release saves have no world. Reset the known prototype only.
+                if version == 1 {
+                    tx.execute_batch("DROP TABLE turns; DROP TABLE story;")?;
+                }
                 tx.execute_batch(
-                    "CREATE TABLE story(slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL);
+                    "CREATE TABLE story(slot INTEGER PRIMARY KEY CHECK(slot=1), id TEXT NOT NULL,
+                        world TEXT, opening TEXT CHECK(opening IS NULL OR world IS NOT NULL));
                      CREATE TABLE turns(
                          ordinal INTEGER PRIMARY KEY CHECK(ordinal>0),
                          prompt TEXT NOT NULL,
                          reply TEXT NOT NULL
                      );
-                     PRAGMA user_version = 1;",
+                     PRAGMA user_version = 2;",
                 )?;
                 tx.execute(
-                    "INSERT INTO story VALUES(1, ?1)",
+                    "INSERT INTO story(slot,id) VALUES(1, ?1)",
                     [Uuid::new_v4().to_string()],
                 )?;
             }
-            1 => {}
+            2 => {}
             _ => return Err(StoryError::Unsupported),
         }
         tx.commit()?;
@@ -129,25 +163,65 @@ impl StoryStore {
         Ok(state)
     }
 
+    pub fn save_world(&self, revision: String, world: World) -> Result<StorySnapshot> {
+        let data = world.encode()?;
+        let mut db = self.lock()?;
+        let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let state = Self::read(&tx)?;
+        if state.revision != revision {
+            return Err(StoryError::Conflict);
+        }
+        if state.opening.is_some() {
+            return Err(StoryError::WrongStage);
+        }
+        tx.execute(
+            "UPDATE story SET world=?1, id=?2 WHERE slot=1",
+            params![data, Uuid::new_v4().to_string()],
+        )?;
+        let updated = Self::read(&tx)?;
+        tx.commit()?;
+        Ok(updated)
+    }
+
+    pub fn prepare_opening(&self, revision: String) -> Result<Arc<PendingTurn>> {
+        let state = self.snapshot()?;
+        if state.revision != revision {
+            return Err(StoryError::Conflict);
+        }
+        if state.opening.is_some() {
+            return Err(StoryError::WrongStage);
+        }
+        let request = world::scene(&state.world.ok_or(StoryError::WrongStage)?)?;
+        Ok(Arc::new(PendingTurn {
+            revision,
+            request,
+            prompt: None,
+        }))
+    }
+
     pub fn prepare(&self, revision: String, prompt: String) -> Result<Arc<PendingTurn>> {
         let prompt = prompt.trim();
         if prompt.is_empty() {
             return Err(StoryError::Empty);
         }
-        let mut state = self.snapshot()?;
+        let state = self.snapshot()?;
         if state.revision != revision {
             return Err(StoryError::Conflict);
         }
         if state.messages.len() / 2 >= TURN_LIMIT as usize {
             return Err(StoryError::Limit);
         }
-        state.messages.push(StoryMessage {
-            role: "user".into(),
-            content: prompt.into(),
+        let mut request = world::scene(&state.world.ok_or(StoryError::WrongStage)?)?;
+        request.input.push(StoryMessage {
+            role: "assistant".into(),
+            content: state.opening.ok_or(StoryError::WrongStage)?,
         });
+        request.input.extend(state.messages);
+        request.input.push(StoryMessage::user(prompt.into()));
         Ok(Arc::new(PendingTurn {
             revision,
-            messages: state.messages,
+            request,
+            prompt: Some(prompt.into()),
         }))
     }
 
@@ -161,11 +235,17 @@ impl StoryStore {
         if current.revision != pending.revision {
             return Err(StoryError::Conflict);
         }
-        let prompt = &pending.messages.last().ok_or(StoryError::Empty)?.content;
-        tx.execute(
-            "INSERT INTO turns(ordinal, prompt, reply) VALUES(?1, ?2, ?3)",
-            params![(current.messages.len() / 2 + 1) as i64, prompt, reply],
-        )?;
+        if let Some(prompt) = &pending.prompt {
+            tx.execute(
+                "INSERT INTO turns(ordinal, prompt, reply) VALUES(?1, ?2, ?3)",
+                params![(current.messages.len() / 2 + 1) as i64, prompt, reply],
+            )?;
+        } else {
+            tx.execute(
+                "UPDATE story SET opening=?1, id=?2 WHERE slot=1",
+                params![reply, Uuid::new_v4().to_string()],
+            )?;
+        }
         let updated = Self::read(&tx)?;
         tx.commit()?;
         Ok(updated)
@@ -180,7 +260,7 @@ impl StoryStore {
         tx.execute("DELETE FROM turns", [])?;
         // A fresh identity invalidates late responses even at the same turn number.
         tx.execute(
-            "UPDATE story SET id=?1 WHERE slot=1",
+            "UPDATE story SET id=?1, world=NULL, opening=NULL WHERE slot=1",
             [Uuid::new_v4().to_string()],
         )?;
         let updated = Self::read(&tx)?;
