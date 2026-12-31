@@ -35,4 +35,4 @@ CREATE TABLE checkpoints (
     modified INTEGER NOT NULL DEFAULT (unixepoch())
 );
 CREATE INDEX saves_by_book ON checkpoints(book);
-PRAGMA user_version = 4;
+PRAGMA user_version = 5;

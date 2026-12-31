@@ -4,6 +4,7 @@ struct WorldStudio: View {
     @ObservedObject var book: Book
     @FocusState private var typing: Bool
     @State private var wiki = false
+    @State private var editingTime = false
     private let seeds = [
         ("moon.stars", "北門の夜", "私は北門の見習い番兵。今月は日没に閉門し、来月から常時開放。月末の日没直後、親しい行商人が今だけ開けてくれと頼みに来る。"),
         ("tram", "夜空を渡る列車", "星を結ぶ夜行列車で働く新人車掌。今夜、時刻表にない駅から、私宛の古い切符を持った客が乗ってくる。"),
@@ -100,12 +101,20 @@ struct WorldStudio: View {
         }
         field("舞台とルール", $book.editor.setting, limit: 8000)
         field("最初の状況", $book.editor.situation, limit: 4000)
+        VStack(alignment: .leading, spacing: 14) {
+            TimelineSummary(timeline: book.editor.timeline)
+            Button("作中日時とルールを編集", systemImage: "calendar") {
+                typing = false
+                editingTime = true
+            }
+        }.padding(16).background(.white, in: RoundedRectangle(cornerRadius: 16))
+            .sheet(isPresented: $editingTime) { TimelineEditor(timeline: $book.editor.timeline) }
         if book.screen == .settings {
-            Text("今の状況").font(.headline)
+            Text("手書きメモ").font(.headline)
             TextField("現在地、同行者、まだ果たしていない約束など", text: $book.editor.notes, axis: .vertical)
                 .lineLimit(3...10).focused($typing).padding(12)
                 .background(.white, in: RoundedRectangle(cornerRadius: 12))
-            Text("任意の手書きメモです。保存すると次の応答に使われます。4,000字まで。")
+            Text("AIの自動更新では変更されません。保存すると次の応答に使われます。4,000字まで。")
                 .font(.footnote).foregroundStyle(book.editor.notes.unicodeScalars.count > 4000 ? Color.red : Color.secondary)
         }
         if book.unsaved {
@@ -133,7 +142,7 @@ struct WorldStudio: View {
         } else {
             primary("本編を始める", icon: "book") { book.play() }
                 .disabled(!book.canGenerate || !book.editor.complete)
-            Text("表示中の設定を保存し、最初の場面を生成します。修正の希望欄は本編に送りません。")
+            Text("表示中の設定を保存し、最初の場面を生成します。本編では作中日時と設定集をAIが自動で更新します。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
     }
@@ -169,7 +178,8 @@ struct WorldSummary: View {
             section("舞台とルール", world.setting)
             section("あなたの役", world.role)
             section("最初の状況", world.situation)
-            if !world.notes.isEmpty { section("今の状況", world.notes) }
+            TimelineSummary(timeline: world.timeline)
+            if !world.notes.isEmpty { section("手書きメモ", world.notes) }
             ForEach(world.pages, id: \.id) { page in
                 DisclosureGroup(page.category + "　" + page.title) {
                     PageSummary(page: page)

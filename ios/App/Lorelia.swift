@@ -94,6 +94,7 @@ final class Book: ObservableObject {
                 if Task.isCancelled || error is CancellationError { self.error = "中止しました。未完了の文章は保存していません。" }
                 else if let storage = error as? StoryError {
                     switch storage {
+                    case .InvalidRecord: self.error = "場面の記録を読み取れませんでした。本文と設定は保存していません。もう一度生成してください。"
                     case .InvalidSuggestions: self.error = "候補を読み取れませんでした。下書きはそのままです。"
                     case .WrongStage: self.error = "この操作は今の場面では使えません。"
                     case .InvalidWorld: self.error = "設定を読み取れません。題名、舞台、あなたの役、最初の状況と各ページの入力を確認してください。"
@@ -234,7 +235,7 @@ extension String {
 }
 
 extension World {
-    static let blank = World(title: "", setting: "", player: "", pages: [], situation: "", notes: "")
+    static let blank = World(title: "", setting: "", player: "", pages: [], situation: "", notes: "", timeline: .blank)
     var complete: Bool { validWorld(world: self) }
     var people: [WikiPage] { pages.filter { $0.category == "人物" } }
     func page(_ id: String) -> WikiPage? { pages.first { $0.id == id } }

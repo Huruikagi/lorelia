@@ -1,5 +1,6 @@
 use super::{
-    Generation, Result, StoryError, StoryMessage, StorySnapshot, StoryStore, TURN_LIMIT, world,
+    Generation, Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, StoryStore,
+    TURN_LIMIT, World, world,
 };
 use rusqlite::params;
 use std::sync::Arc;
@@ -18,6 +19,7 @@ pub struct PendingTurn {
     revision: String,
     request: Generation,
     operation: Operation,
+    base: World,
 }
 
 #[uniffi::export]
@@ -49,12 +51,13 @@ impl StorySnapshot {
         Ok(request)
     }
 
-    fn pending(self, request: Generation, operation: Operation) -> Arc<PendingTurn> {
-        Arc::new(PendingTurn {
+    fn pending(self, request: Generation, operation: Operation) -> Result<Arc<PendingTurn>> {
+        Ok(Arc::new(PendingTurn {
+            base: self.world.ok_or(StoryError::WrongStage)?,
             revision: self.revision,
             request,
             operation,
-        })
+        }))
     }
 }
 
@@ -66,7 +69,7 @@ impl StoryStore {
             return Err(StoryError::WrongStage);
         }
         let request = state.scene_request()?;
-        Ok(state.pending(request, Operation::Opening))
+        state.pending(request, Operation::Opening)
     }
 
     pub fn prepare(&self, revision: String, prompt: String) -> Result<Arc<PendingTurn>> {
@@ -84,7 +87,7 @@ impl StoryStore {
         let mut request = state.scene_request()?;
         request.input.append(&mut state.messages);
         request.input.push(StoryMessage::user(prompt.into()));
-        Ok(state.pending(request, Operation::Append(prompt.into())))
+        state.pending(request, Operation::Append(prompt.into()))
     }
 
     pub fn rewrite(&self, revision: String) -> Result<Arc<PendingTurn>> {
@@ -92,15 +95,17 @@ impl StoryStore {
         if state.opening.is_none() {
             return Err(StoryError::WrongStage);
         }
+        let frame = self.record_at(revision, (state.messages.len() / 2) as u32)?;
+        state.world = Some(frame.for_rewrite(state.world.take().ok_or(StoryError::WrongStage)?)?);
         if state.messages.is_empty() {
             state.opening = None;
             let request = state.scene_request()?;
-            return Ok(state.pending(request, Operation::Opening));
+            return state.pending(request, Operation::Opening);
         }
         let mut request = state.scene_request()?;
         state.messages.pop();
         request.input.append(&mut state.messages);
-        Ok(state.pending(request, Operation::Rewrite))
+        state.pending(request, Operation::Rewrite)
     }
 
     pub fn suggest(&self, revision: String) -> Result<Generation> {
@@ -117,40 +122,73 @@ impl StoryStore {
         Ok(request)
     }
 
-    pub fn commit(&self, pending: Arc<PendingTurn>, reply: String) -> Result<StorySnapshot> {
+    pub fn commit_scene(
+        &self,
+        pending: Arc<PendingTurn>,
+        response: String,
+    ) -> Result<StorySnapshot> {
+        let (reply, frame) = SceneRecord::from_response(&pending.base, &response)?;
+        self.save_scene(pending, reply, frame)
+    }
+}
+
+impl StoryStore {
+    fn save_scene(
+        &self,
+        pending: Arc<PendingTurn>,
+        reply: String,
+        frame: SceneRecord,
+    ) -> Result<StorySnapshot> {
         if reply.trim().is_empty() {
             return Err(StoryError::Empty);
         }
+        let data = serde_json::to_string(&frame).map_err(|_| StoryError::Storage)?;
+        let world = frame.after.encode()?;
         self.change(&pending.revision, |tx, state| {
             let book = state.world_id.as_ref().ok_or(StoryError::WrongStage)?;
             let count = (state.messages.len() / 2) as i64;
             match &pending.operation {
                 Operation::Opening => {
                     tx.execute(
-                        "UPDATE books SET opening=?1,opening_world=world WHERE id=?2",
-                        params![reply, book],
+                        "UPDATE books SET opening=?1,opening_world=?3 WHERE id=?2",
+                        params![reply, book, data],
                     )?;
                 }
                 Operation::Append(prompt) => {
                     tx.execute(
-                        "INSERT INTO turns SELECT id,?2,?3,?4,world FROM books WHERE id=?1",
-                        params![book, count + 1, prompt, reply],
+                        "INSERT INTO turns VALUES(?1,?2,?3,?4,?5)",
+                        params![book, count + 1, prompt, reply, data],
                     )?;
                 }
                 Operation::Rewrite => {
                     if tx.execute(
-                        "UPDATE turns SET reply=?1,context=(SELECT world FROM books WHERE id=?2)
+                        "UPDATE turns SET reply=?1,context=?4
                          WHERE book=?2 AND ordinal=?3",
-                        params![reply, book, count],
+                        params![reply, book, count, data],
                     )? != 1
                     {
                         return Err(StoryError::Conflict);
                     }
                 }
             }
-            tx.execute("UPDATE books SET modified=unixepoch() WHERE id=?1", [book])?;
+            tx.execute(
+                "UPDATE books SET world=?2,modified=unixepoch() WHERE id=?1",
+                params![book, world],
+            )?;
             Ok(())
         })
+    }
+}
+
+// Storage-only tests can simulate a completed response without world changes.
+#[cfg(test)]
+impl StoryStore {
+    pub(crate) fn commit(&self, pending: Arc<PendingTurn>, reply: String) -> Result<StorySnapshot> {
+        let frame = SceneRecord {
+            before: pending.base.clone(),
+            after: pending.base.clone(),
+        };
+        self.save_scene(pending, reply, frame)
     }
 }
 
@@ -198,7 +236,7 @@ pub fn direct_scene(mut request: Generation, acting: Acting, mismatch: Mismatch)
         request.instructions.push_str(match mismatch {
             Mismatch::Describe=>"入力した行動と設定の食い違いには作中の状況で気づかせ、次の行動を本人に委ねてください。",
             Mismatch::Adjust=>"入力した行動が設定と矛盾する場合は、設定を変えずに本人の目的に沿って行動を自然に補正してください。",
-            Mismatch::Ask=>"入力した行動が確定した設定と矛盾する場合だけ、本文の代わりに先頭に【確認】と付けて短い確認の質問だけを返してください。通常はこの印を付けません。",
+            Mismatch::Ask=>"入力した行動が確定した設定と矛盾する場合だけ、本文の代わりに先頭に【確認】と付けて短い確認の質問だけを返してください。確認の質問を返す場合だけ【記録】は不要です。通常の場面では確認の印を付けず、必ず本文と記録を返します。",
         });
     }
     request

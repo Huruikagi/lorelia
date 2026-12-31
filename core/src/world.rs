@@ -1,4 +1,7 @@
-use super::{PERSON, Result, StoryError, StoryMessage, WikiPage, wiki_templates};
+use super::{
+    CLOCK_GUIDE, PERSON, RECORD_GUIDE, Result, StoryError, StoryMessage, Timeline, WikiPage,
+    wiki_templates,
+};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 use uuid::Uuid;
@@ -12,6 +15,7 @@ pub struct World {
     pub pages: Vec<WikiPage>,
     pub situation: String,
     pub notes: String,
+    pub timeline: Timeline,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -40,9 +44,10 @@ impl World {
 
     fn context(&self) -> Result<String> {
         Ok(format!(
-            "あなたの役（player）＝{}\n{}",
+            "あなたの役（player）＝{}\n{}{}",
             self.player_name()?,
-            self.encode()?
+            self.encode()?,
+            self.timeline.guidance()
         ))
     }
 }
@@ -81,6 +86,8 @@ pub fn plan_world(idea: String, current: Option<World>, detail: Detail) -> Resul
     } else {
         instructions.push_str(r#"出力は {"title":"短い題名","setting":"舞台の概要とルール","player":"ユーザーが演じる人物のページ名","situation":"開始時の場所・時間と事件","pages":[]} 。pagesには上記の形式で複数のページを入れ、idは不要です。全ページを別名にし、playerは該当するtitleそのものを記入します。初めの場面では行動の余地を残します。明示指定を優先して次の規模を目安にしてください。
 "#);
+        instructions.push_str(CLOCK_GUIDE);
+        instructions.push_str(r#"最上位に "timeline":{"at":"開始日時","rules":[]} を追加し、開始時点で決定済みの規則変更はここに入れます。"#);
         instructions.push_str(match detail {
             Detail::Quick => "手軽に。自分、相手、場所など計2〜3ページ。各1〜2見出し、100字程度。",
             Detail::Rich => "じっくり。人物、場所、組織など計4〜7ページ。各3〜5見出し、300字程度。人物の動機・関係や舞台の習慣を結びます。",
@@ -96,6 +103,7 @@ pub fn plan_world(idea: String, current: Option<World>, detail: Detail) -> Resul
 
 #[derive(Deserialize)]
 struct Draft {
+    timeline: Option<Timeline>,
     title: Option<String>,
     setting: Option<String>,
     situation: Option<String>,
@@ -148,6 +156,7 @@ pub fn parse_world(text: String) -> Result<World> {
         player: role.ok_or(StoryError::InvalidWorld)?,
         pages: d.pages,
         notes: String::new(),
+        timeline: d.timeline.unwrap_or_default(),
     }
     .ready()
 }
@@ -241,7 +250,13 @@ pub(crate) fn json_body(text: &str) -> Result<&str> {
 
 pub(crate) fn scene(world: &World) -> Result<Generation> {
     Ok(Generation {
-        instructions: "日本語の対話型物語を演じます。最初の入力のJSONは確定した設定です。playerはユーザーが演じる人物ページのidです。あなたはほかの登場人物と情景を担当します。pagesは設定集、[[語句]]は同じ世界のページへの参照です。本文にはリンク記法やidを出しません。開幕はsituationから始めます。notesは最新の現在地、同行者、約束などの状況メモです。最新の訂正を過去の描写より優先し、時間経過と各人物の知識を守ります。その後は直前の入力に反応し、重要な行動や決断を代行せず、その直前で止めてください。毎回120〜250字程度、自然な台詞と地の文だけで返します。選択肢・見出し・解説は不要です。".into(),
-        input: vec![StoryMessage::user(format!("次の設定で最初の場面を描いてください。\n{}", world.context()?))],
+        instructions: String::from(
+            "日本語の対話型物語を演じます。最初の入力のJSONは確定した設定です。playerはユーザーが演じる人物ページのidです。あなたはほかの登場人物と情景を担当します。pagesは設定集、[[語句]]は同じ世界のページへの参照です。本文にはリンク記法やidを出しません。開幕はsituationから始めます。timeline.summaryは最新の状況、notesはユーザーのメモです。訂正と現在有効な規則を過去の描写より優先し、時間経過と各人物の知識を守ります。その後は直前の入力に反応し、重要な行動や決断を代行せず、その直前で止めてください。本文は毎回120〜250字程度、自然な台詞と地の文にします。選択肢・見出し・解説は不要です。\n",
+        ) + CLOCK_GUIDE
+            + RECORD_GUIDE,
+        input: vec![StoryMessage::user(format!(
+            "次の設定で最初の場面を描いてください。\n{}",
+            world.context()?
+        ))],
     })
 }

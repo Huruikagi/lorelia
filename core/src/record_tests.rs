@@ -1,0 +1,233 @@
+use super::*;
+use serde_json::json;
+use std::sync::Arc;
+
+fn gate() -> RuleChange {
+    RuleChange {
+        topic: "北門".into(),
+        previous: "日没で閉門".into(),
+        next: "常時開放".into(),
+        decided: "0042-03-31 18:30".into(),
+        starts: "0042-04-01 00:00".into(),
+    }
+}
+
+fn opening() -> String {
+    let data = json!({
+        "at":"0042-03-31 18:30","summary":"ミナと北門にいる。塔で再会を約束。",
+        "entries":[
+            {"page":"ミナ","category":"人物","heading":"人間関係","body":"旅人と[[鐘の塔]]で再会の約束をした"},
+            {"page":"鐘の塔","category":"場所","heading":"地理","body":"北門から西へ三里"},
+            {"page":"ミナ","category":"人物","heading":"来歴","body":"元は北門の衛兵。"}
+        ],
+        "rules":[gate()]
+    });
+    format!("「明日から門が開くよ」\n【記録】\n{data}")
+}
+
+fn next(at: &str) -> String {
+    format!(
+        "別の場面\n【記録】\n{}",
+        json!({"at":at,"summary":"翌日の夜","entries":[],"rules":[]})
+    )
+}
+
+fn prepared() -> (tempfile::TempDir, Arc<StoryStore>, StorySnapshot) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("test.db");
+    let db = StoryStore::open(path.to_str().unwrap().into()).unwrap();
+    let world=parse_world(r#"{"title":"北門","player":"ミナ","setting":"王都","situation":"夕暮れ",
+        "timeline":{"at":"0042-03-31 18:00","rules":[]},
+        "pages":[{"title":"ミナ","category":"人物","sections":[{"heading":"来歴","body":"門番"},{"heading":"特徴","body":"長い髪"}]}]}"#.into()).unwrap();
+    let draft = db.new_book(db.snapshot().unwrap().revision, world).unwrap();
+    (dir, db, draft)
+}
+
+#[test]
+fn dates_and_multiple_rule_changes() {
+    assert!(valid_time("2000-02-29 23:59"));
+    for bad in [
+        "0000-01-01 00:00",
+        "1900-02-29 01:02",
+        "2024-11-31 00:00",
+        "2024-01-01 24:00",
+        "2024-04-01 20:60",
+        "翌月",
+        "0001-3-5 1:01",
+    ] {
+        assert!(!valid_time(bad));
+    }
+    let second = RuleChange {
+        starts: "0042-05-01 06:00".into(),
+        previous: "常時開放".into(),
+        next: "通行禁止".into(),
+        ..gate()
+    };
+    for (at, active) in [
+        ("0042-03-31 23:59", "日没で閉門"),
+        ("0042-04-01 00:00", "常時開放"),
+        ("0042-04-01 21:00", "常時開放"),
+        ("0042-05-01 05:59", "常時開放"),
+        ("0042-05-01 06:00", "通行禁止"),
+    ] {
+        let timeline = Timeline {
+            at: at.into(),
+            rules: vec![second.clone(), gate()],
+            ..Timeline::default()
+        };
+        assert!(valid_timeline(timeline.clone()));
+        assert_eq!(active_rules(timeline)[0].text, active);
+    }
+    let mut duplicate = Timeline {
+        at: "0042-03-31 18:30".into(),
+        rules: vec![gate(), gate()],
+        ..Timeline::default()
+    };
+    assert!(!valid_timeline(duplicate.clone()));
+    duplicate.rules.pop();
+    duplicate.rules[0].starts = "0042-03-30 01:00".into();
+    assert!(!valid_timeline(duplicate));
+}
+
+#[test]
+fn preview_never_leaks_partial_metadata() {
+    for tail in [
+        "",
+        "【",
+        "【記",
+        "【記録",
+        "【記録】",
+        "【記録】\n{",
+        "【記録】記録だけの秘密",
+    ] {
+        assert_eq!(visible_scene(format!("こんばんは{tail}")), "こんばんは");
+    }
+    assert_eq!(visible_scene("花【赤】と月".into()), "花【赤】と月");
+}
+
+#[test]
+fn opening_updates_and_switches_rules_across_reload() {
+    let (dir, db, draft) = prepared();
+    let pending = db.prepare_opening(draft.revision).unwrap();
+    let start = db.commit_scene(pending, opening()).unwrap();
+    assert_eq!(start.opening.as_deref(), Some("「明日から門が開くよ」"));
+    let frame = db.record_at(start.revision.clone(), 0).unwrap();
+    assert_eq!(Some(frame.before), draft.world);
+    assert_eq!(Some(frame.after.clone()), start.world);
+    assert_eq!(frame.after.pages.len(), 2);
+    assert_eq!(frame.after.pages[0].sections[0].body, "元は北門の衛兵。");
+    assert_eq!(frame.after.pages[0].sections[1].body, "長い髪");
+    assert_eq!(
+        frame.after.pages[0].sections[2].links[0].target,
+        frame.after.pages[1].id
+    );
+    let saved = db.checkpoint(start.revision, "閉門中".into()).unwrap();
+    let id = saved.world_id.clone().unwrap();
+    let turn = db.prepare(saved.revision, "明日の夜に来る".into()).unwrap();
+    assert!(
+        turn.request().input[0]
+            .content
+            .contains("・北門　日没で閉門")
+    );
+    assert!(turn.request().input[0].content.contains("塔で再会"));
+    let changed = db.commit_scene(turn, next("0042-04-01 20:00")).unwrap();
+    let reopened = StoryStore::open(dir.path().join("test.db").to_str().unwrap().into()).unwrap();
+    assert_eq!(reopened.snapshot().unwrap(), changed);
+    let suggestion = reopened.suggest(changed.revision.clone()).unwrap();
+    assert!(suggestion.input[0].content.contains("・北門　常時開放"));
+    assert_eq!(suggestion.input[3].content, "別の場面");
+    let slot = db.checkpoints(id.clone()).unwrap().remove(0);
+    let loaded = db.restore(changed.revision, slot.id).unwrap();
+    assert_eq!(loaded.world, start.world);
+    assert_eq!(
+        db.record_at(loaded.revision.clone(), 0).unwrap().after,
+        frame.after
+    );
+    let copy = db.select_book(loaded.revision, id, true).unwrap();
+    assert_eq!(copy.world, draft.world);
+}
+
+#[test]
+fn invalid_cancelled_failed_and_late_updates_do_not_leak() {
+    let (_dir, db, draft) = prepared();
+    let pending = db.prepare_opening(draft.revision.clone()).unwrap();
+    let good = opening();
+    for bad in [
+        "本文のみ".into(),
+        "本文【記録】{".into(),
+        good.replace("0042-04-01", "0042-04-31"),
+        good.replace("0042-03-31 18:30", "0042-03-31 17:00"),
+        good.replace("来歴", "人間関係"),
+        good.replace("「明日から門が開くよ」", "【確認】どうしますか？"),
+        good.replace("0042-04-01 00:00", "0042-03-01 00:00"),
+    ] {
+        assert_eq!(
+            db.commit_scene(pending.clone(), bad),
+            Err(StoryError::InvalidRecord)
+        );
+        assert_eq!(db.snapshot().unwrap(), draft);
+    }
+    db.lock().unwrap().execute_batch("CREATE TEMP TRIGGER fail BEFORE UPDATE OF world ON books BEGIN SELECT RAISE(ABORT,'disk full'); END;").unwrap();
+    assert_eq!(
+        db.commit_scene(pending.clone(), good.clone()),
+        Err(StoryError::Storage)
+    );
+    assert_eq!(db.snapshot().unwrap(), draft);
+    db.lock()
+        .unwrap()
+        .execute_batch("DROP TRIGGER fail")
+        .unwrap();
+    let empty = db.reset(draft.revision).unwrap();
+    assert_eq!(db.commit_scene(pending, good), Err(StoryError::Conflict));
+    assert_eq!(db.snapshot().unwrap(), empty);
+}
+
+#[test]
+fn replay_discards_only_last_automatic_changes() {
+    let (_dir, db, draft) = prepared();
+    let initial = db.prepare_opening(draft.revision).unwrap();
+    let start = db.commit_scene(initial, opening()).unwrap();
+    let retry = db.rewrite(start.revision.clone()).unwrap();
+    assert!(!retry.request().input[0].content.contains("鐘の塔"));
+    assert_eq!(db.snapshot().unwrap(), start);
+    let clean = db.commit_scene(retry, next("0042-03-31 18:05")).unwrap();
+    let turn = db.prepare(clean.revision, "誰かいますか".into()).unwrap();
+    let played = db.commit_scene(turn, opening()).unwrap();
+    let mut edit = played.world.unwrap();
+    edit.notes = "私のメモ".into();
+    edit.pages[0].sections[1].body = "短い髪".into();
+    let edited = db.save_world(played.revision, edit).unwrap();
+    let retry = db.rewrite(edited.revision).unwrap();
+    let request = retry.request();
+    assert_eq!(request.input.last().unwrap().content, "誰かいますか");
+    let text = &request.input[0].content;
+    for value in ["私のメモ", "短い髪", "門番"] {
+        assert!(text.contains(value));
+    }
+    for value in ["再会", "鐘の塔", "常時開放", "元は北門"] {
+        assert!(!text.contains(value));
+    }
+    let replaced = db.commit_scene(retry, next("0042-03-31 18:11")).unwrap();
+    let world = replaced.world.unwrap();
+    assert_eq!(world.pages.len(), 1);
+    assert!(world.timeline.rules.is_empty());
+    assert_eq!(world.pages[0].sections[1].body, "短い髪");
+    assert_eq!(replaced.messages.len(), 2);
+}
+
+#[test]
+fn rewrite_preserves_manual_decision_and_deleted_sections() {
+    let (_dir, db, draft) = prepared();
+    let initial = db.prepare_opening(draft.revision).unwrap();
+    let start = db.commit_scene(initial, opening()).unwrap();
+    let mut edit = start.world.unwrap();
+    edit.pages[0].sections.retain(|s| s.heading == "人間関係");
+    edit.timeline.rules[0].next = "許可制".into();
+    let edited = db.save_world(start.revision, edit).unwrap();
+    let retry = db.rewrite(edited.revision).unwrap();
+    let clean = db.commit_scene(retry, next("0042-03-31 18:31")).unwrap();
+    let world = clean.world.unwrap();
+    assert_eq!(world.timeline.rules[0].next, "許可制");
+    assert_eq!(world.pages[0].sections.len(), 1);
+    assert!(world.pages[0].sections[0].body.is_empty());
+}

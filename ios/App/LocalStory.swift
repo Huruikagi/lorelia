@@ -30,8 +30,8 @@ actor LocalStory {
         try database().snapshot()
     }
 
-    func archive(_ state: StorySnapshot, turn: UInt32) throws -> World {
-        try database().worldAt(revision: state.revision, turn: turn)
+    func archive(_ state: StorySnapshot, turn: UInt32) throws -> SceneRecord {
+        try database().recordAt(revision: state.revision, turn: turn)
     }
 
     func save(_ state: StorySnapshot, world: World) throws -> StorySnapshot {
@@ -73,7 +73,7 @@ actor LocalStory {
     func finish(_ turn: PendingTurn, stream: StoryStream) throws -> StorySnapshot {
         try Task.checkCancellation()
         guard stream.completed else { throw Failure("生成が完了しなかったため、保存しませんでした。") }
-        return try database().commit(pending: turn, reply: stream.text)
+        return try database().commitScene(pending: turn, response: stream.text)
     }
 }
 

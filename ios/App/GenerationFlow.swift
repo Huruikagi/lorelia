@@ -7,7 +7,14 @@ extension Book {
         let active = try await session()
         try Task.checkCancellation()
         let (response, elapsed) = try await Service.generate(active, payload: payload) {
-            if showText && !"【確認】".hasPrefix($0.trimmed) && !$0.trimmed.hasPrefix("【確認】") { self.pending = $0 }
+            guard showText else { return }
+            let body = visibleScene(text: $0)
+            if !"【確認】".hasPrefix(body.trimmed) && !body.trimmed.hasPrefix("【確認】") {
+                if self.pending != body { self.pending = body }
+                if self.stage != "場面の変化を記録中", $0.contains("【記録】") {
+                    self.stage = "場面の変化を記録中"
+                }
+            }
         }
         try Task.checkCancellation()
         generating = false
@@ -98,7 +105,7 @@ extension Book {
             let request = directScene(request: turn.request(), acting: self.acting, mismatch: self.mismatch)
             let response = try await self.generate(request, showText: true)
             if self.mismatch == .ask, request.input.count > 1,
-               let clarification = Self.clarification(response.text) {
+               let clarification = Self.clarification(visibleScene(text: response.text)) {
                 self.question = clarification
                 return
             }

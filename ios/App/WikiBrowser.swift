@@ -42,14 +42,18 @@ private struct PageDraft: Identifiable {
 
 struct WikiBrowser: View {
     @ObservedObject var book: Book
-    var archive: World? = nil
+    var record: SceneRecord? = nil
+    @State private var before = false
     @Environment(\.dismiss) private var dismiss
     @State private var path = [String]()
     @State private var edit: PageDraft?
     @State private var remove: WikiPage?
     @State private var search = ""
-    private var world: World { archive ?? book.editor }
-    private var editable: Bool { archive == nil }
+    private var world: World {
+        guard let record else { return book.editor }
+        return before ? record.before : record.after
+    }
+    private var editable: Bool { record == nil }
     private var matches: [WikiPage] {
         let q = search.trimmed
         if q.isEmpty { return world.pages }
@@ -62,7 +66,7 @@ struct WikiBrowser: View {
     var body: some View {
         NavigationStack(path: $path) {
             index
-                .navigationTitle(editable ? "設定集" : "生成時の設定集")
+                .navigationTitle(editable ? "設定集" : "この場面の記録")
                 .searchable(text: $search, prompt: "ページ名・種類・本文を検索")
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
@@ -136,6 +140,20 @@ struct WikiBrowser: View {
             return a.localizedStandardCompare(b) == .orderedAscending
         }
         return List {
+            if record != nil {
+                Picker("記録の時点", selection: $before) {
+                    Text("生成前").tag(true)
+                    Text("反映後").tag(false)
+                }.pickerStyle(.segmented).listRowBackground(Color.clear)
+            }
+            if search.isEmpty && (!world.timeline.at.isEmpty || !world.timeline.summary.isEmpty) {
+                Section {
+                    TimelineSummary(timeline: world.timeline)
+                }
+            }
+            if let record, !before && search.isEmpty {
+                RecordChanges(record: record) { path.append($0) }
+            }
             Section {
                 Text(world.title).font(.title2.bold())
                 Label("あなたの役　" + world.role, systemImage: "person.fill").foregroundStyle(Color.pine)
@@ -144,7 +162,7 @@ struct WikiBrowser: View {
                         Text(world.setting)
                         Text(world.situation)
                     }
-                    if !world.notes.isEmpty { Text(world.notes) }
+                    if !world.notes.isEmpty { DisclosureGroup("手書きメモ") { Text(world.notes) } }
                 }
             }
             if categories.isEmpty { Text("一致するページはありません。").foregroundStyle(.secondary) }

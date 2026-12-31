@@ -6,7 +6,7 @@ struct StoryPage: View {
     let opening: String
     @FocusState private var typing: Bool
     @State private var confirmRewrite = false
-    @State private var archive: World?
+    @State private var archive: SceneRecord?
 
     private func settings(_ turn: Int) -> some View {
         Button {
@@ -15,7 +15,7 @@ struct StoryPage: View {
                 archive = try await local.archive(story, turn: UInt32(turn))
             }
         } label: {
-            Label("生成時の設定", systemImage: "book.closed").font(.caption)
+            Label("この場面の記録", systemImage: "book.closed").font(.caption)
         }.disabled(book.busy)
     }
 
@@ -30,7 +30,7 @@ struct StoryPage: View {
             composer
         }
         .sheet(isPresented: Binding(get: { archive != nil }, set: { if !$0 { archive = nil } })) {
-            if let archive { WikiBrowser(book: book, archive: archive) }
+            if let archive { WikiBrowser(book: book, record: archive) }
         }
     }
 
@@ -63,6 +63,9 @@ struct StoryPage: View {
                     if !book.metrics.isEmpty {
                         DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
                     }
+                    if let at = story.world?.timeline.at, !at.isEmpty {
+                        Label(at, systemImage: "clock").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    }
                     HStack {
                         Label("オートセーブ済み", systemImage: "checkmark.circle")
                         Spacer()
@@ -94,7 +97,7 @@ struct StoryPage: View {
                 Spacer()
                 Button { confirmRewrite = true } label: {
                     Label("再生成", systemImage: "arrow.clockwise")
-                }.confirmationDialog("直前の応答を生成し直しますか？ 成功すると元の本文が置き換わります。", isPresented: $confirmRewrite, titleVisibility: .visible) {
+                }.confirmationDialog("直前の応答を生成し直しますか？ 成功すると元の本文と自動更新した設定が置き換わります。", isPresented: $confirmRewrite, titleVisibility: .visible) {
                     Button("再生成する") { typing = false; book.play(rewrite: true) }
                 }
             }.font(.subheadline).disabled(!book.canGenerate)

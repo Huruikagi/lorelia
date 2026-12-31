@@ -123,6 +123,7 @@ impl World {
             return Err(StoryError::InvalidWorld);
         }
         self.player_name()?;
+        self.timeline.validate()?;
         let mut ids = HashSet::new();
         for page in &self.pages {
             page.validate()?;

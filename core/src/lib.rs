@@ -3,11 +3,15 @@ use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
 mod play;
+mod record;
 mod storage;
+mod timeline;
 mod wiki;
 mod world;
 pub use play::*;
+pub use record::*;
 pub use storage::*;
+pub use timeline::*;
 pub use wiki::*;
 pub use world::*;
 
@@ -31,6 +35,8 @@ pub enum StoryError {
     WrongStage,
     #[error("Invalid suggestions")]
     InvalidSuggestions,
+    #[error("Incomplete or invalid scene record")]
+    InvalidRecord,
 }
 
 impl From<rusqlite::Error> for StoryError {
@@ -66,5 +72,7 @@ pub struct StorySnapshot {
     pub turn_limit: u32,
 }
 
+#[cfg(test)]
+mod record_tests;
 #[cfg(test)]
 mod tests;

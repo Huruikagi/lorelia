@@ -1,4 +1,6 @@
-use super::{Result, StoryError, StoryMessage, StorySnapshot, TURN_LIMIT, World, bind_wiki};
+use super::{
+    Result, SceneRecord, StoryError, StoryMessage, StorySnapshot, TURN_LIMIT, World, bind_wiki,
+};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::sync::{Arc, Mutex, MutexGuard};
 use uuid::Uuid;
@@ -136,8 +138,8 @@ impl StoryStore {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
         match version {
-            0..=3 => {
-                if version == 3 {
+            0..=4 => {
+                if version >= 3 {
                     tx.execute_batch("DROP TABLE checkpoints; DROP TABLE turns; DROP TABLE library; DROP TABLE books;")?;
                 } else if version != 0 {
                     tx.execute_batch("DROP TABLE turns; DROP TABLE story;")?;
@@ -145,7 +147,7 @@ impl StoryStore {
                 tx.execute_batch(include_str!("schema.sql"))?;
                 tx.execute("INSERT INTO library(slot,revision) VALUES(1,?1)", [uid()])?;
             }
-            4 => {}
+            5 => {}
             _ => return Err(StoryError::Unsupported),
         }
         tx.commit()?;
@@ -213,6 +215,10 @@ impl StoryStore {
     }
 
     pub fn world_at(&self, revision: String, turn: u32) -> Result<World> {
+        Ok(self.record_at(revision, turn)?.before)
+    }
+
+    pub fn record_at(&self, revision: String, turn: u32) -> Result<SceneRecord> {
         let db = self.lock()?;
         let data = db
             .query_row(
@@ -226,7 +232,7 @@ impl StoryStore {
             .optional()?
             .flatten()
             .ok_or(StoryError::Conflict)?;
-        World::decode(data)
+        serde_json::from_str(&data).map_err(|_| StoryError::Storage)
     }
 
     pub fn checkpoints(&self, book: String) -> Result<Vec<LibraryItem>> {

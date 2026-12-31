@@ -1,0 +1,209 @@
+use super::{Result, RuleChange, StoryError, WikiPage, WikiSection, World, world};
+use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use uuid::Uuid;
+
+const MARKER: &str = "【記録】";
+pub(crate) const RECORD_GUIDE: &str = r#"
+場面中に時間を進めた場合、描写する各時点の規則を適用します。施行時刻より前はprevious、施行時刻以降はnext。同じ規則では施行済みのうち最新を使います。決まっただけでは先取りしません。
+通常の返答は最初に本文を書き、その直後に必ず改行して次の形式の記録を1つだけ付けます。本文中に区切り記号を使いません。
+【記録】
+{"at":"0001-03-31 18:10","summary":"現在地・同行者・未解決の約束などを短くまとめた最新の状況","entries":[],"rules":[]}
+atは今回の末尾での作中日時。summaryは未解決の事柄も引き継ぎます。notesは本人専用のメモです。発言・噂をどう扱うかは文脈を考慮し、ユーザーの入力と今回の描写で判明した場所、人物、関係、世界の前提を設定集へ反映します。
+entriesには変化した見出しだけを {"page":"ページ名","category":"人物","heading":"人間関係","body":"その見出しの更新後の全文"} の形式で記録。既存の情報や[[リンク]]を失わず、該当するページや見出しがなければ新設できます。同名ページが複数あるときはidも指定。変更不要なら空配列。rulesは今回新たに決まった変更のみ。まだ施行されていない規則を現行の設定として書き換えません。どの形式例も作中の事実ではありません。
+"#;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Entry {
+    #[serde(default)]
+    id: String,
+    page: String,
+    category: String,
+    heading: String,
+    body: String,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Changes {
+    at: String,
+    summary: String,
+    entries: Vec<Entry>,
+    rules: Vec<RuleChange>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+pub struct SceneRecord {
+    pub before: World,
+    pub after: World,
+}
+
+// Never show metadata or part of the separator while the reply is streaming.
+#[uniffi::export]
+pub fn visible_scene(text: String) -> String {
+    if let Some((body, _)) = text.split_once(MARKER) {
+        return body.trim_end().into();
+    }
+    for (end, _) in MARKER.char_indices().rev() {
+        if let Some(body) = text.strip_suffix(&MARKER[..end]) {
+            return body.into();
+        }
+    }
+    text
+}
+
+fn update_section(
+    world: &mut World,
+    entry: Entry,
+    seen: &mut HashSet<(String, String)>,
+) -> Result<()> {
+    let title = entry.page.trim();
+    let category = entry.category.trim();
+    let heading = entry.heading.trim();
+    if entry.body.trim().is_empty() || title.is_empty() || category.is_empty() {
+        return Err(StoryError::InvalidRecord);
+    }
+    let mut candidates = world
+        .pages
+        .iter()
+        .enumerate()
+        .filter(|(_, p)| p.title == title && (entry.id.is_empty() || p.id == entry.id));
+    let index = match candidates.next() {
+        Some((index, page)) if page.category == category && candidates.next().is_none() => index,
+        None if entry.id.is_empty() => {
+            world.pages.push(WikiPage {
+                id: Uuid::new_v4().to_string(),
+                title: title.into(),
+                category: category.into(),
+                sections: vec![],
+            });
+            world.pages.len() - 1
+        }
+        _ => return Err(StoryError::InvalidRecord),
+    };
+    let page = &mut world.pages[index];
+    if !seen.insert((page.id.clone(), heading.into())) {
+        return Err(StoryError::InvalidRecord);
+    }
+    let mut matching = page.sections.iter_mut().filter(|s| s.heading == heading);
+    if let Some(section) = matching.next() {
+        if matching.next().is_some() {
+            return Err(StoryError::InvalidRecord);
+        }
+        section.body = entry.body;
+    } else {
+        page.sections.push(WikiSection {
+            heading: heading.into(),
+            body: entry.body,
+            links: vec![],
+        });
+    }
+    Ok(())
+}
+
+impl SceneRecord {
+    pub(crate) fn from_response(before: &World, response: &str) -> Result<(String, Self)> {
+        if response.trim().is_empty() {
+            return Err(StoryError::Empty);
+        }
+        let (body, metadata) = response
+            .split_once(MARKER)
+            .ok_or(StoryError::InvalidRecord)?;
+        let body = body.trim();
+        if body.is_empty() || body.starts_with("【確認】") {
+            return Err(StoryError::InvalidRecord);
+        }
+        let json = world::json_body(metadata).map_err(|_| StoryError::InvalidRecord)?;
+        let changes: Changes = serde_json::from_str(json).map_err(|_| StoryError::InvalidRecord)?;
+        if changes.at.is_empty()
+            || changes.at < before.timeline.at
+            || changes.entries.len() > 64
+            || changes.summary.trim().is_empty()
+        {
+            return Err(StoryError::InvalidRecord);
+        }
+        let mut after = before.clone();
+        after.timeline.at = changes.at;
+        after.timeline.summary = changes.summary;
+        for rule in changes.rules {
+            if !after.timeline.rules.contains(&rule) {
+                after.timeline.rules.push(rule);
+            }
+        }
+        let mut seen = HashSet::new();
+        for entry in changes.entries {
+            update_section(&mut after, entry, &mut seen)?;
+        }
+        after.bind_links();
+        after.validate().map_err(|_| StoryError::InvalidRecord)?;
+        Ok((
+            body.to_owned(),
+            Self {
+                before: before.clone(),
+                after,
+            },
+        ))
+    }
+
+    // Replay the user's later edits on top of the pre-turn state. AI changes
+    // are limited to the clock, summary, new rules, pages and section bodies.
+    pub(crate) fn for_rewrite(&self, mut current: World) -> Result<World> {
+        let before = &self.before;
+        let after = &self.after;
+        if current.timeline.at == after.timeline.at {
+            current.timeline.at = before.timeline.at.clone();
+        }
+        if current.timeline.summary == after.timeline.summary {
+            current.timeline.summary = before.timeline.summary.clone();
+        }
+        current
+            .timeline
+            .rules
+            .retain(|r| !after.timeline.rules.contains(r) || before.timeline.rules.contains(r));
+        // A later manual decision sets a lower bound on the restored clock.
+        for rule in &current.timeline.rules {
+            if rule.decided > current.timeline.at {
+                current.timeline.at.clone_from(&rule.decided);
+            }
+        }
+        current.pages.retain_mut(|page| {
+            let Some(generated) = after.pages.iter().find(|p| p.id == page.id) else {
+                return true;
+            };
+            let Some(old) = before.pages.iter().find(|p| p.id == page.id) else {
+                // An explicit edit to an entirely new page adopts that page.
+                return *page != *generated;
+            };
+            if old == generated {
+                return true;
+            }
+            page.sections.retain_mut(|section| {
+                if old.sections.contains(section) {
+                    return true;
+                }
+                let Some(new) = generated.sections.iter().find(|s| *s == section) else {
+                    return true;
+                };
+                if let Some(prior) = old.sections.iter().find(|s| s.heading == new.heading) {
+                    *section = prior.clone();
+                    true
+                } else {
+                    false
+                }
+            });
+            // The user may have removed every original section.
+            if page.sections.is_empty() {
+                page.sections.push(WikiSection {
+                    heading: "概要".into(),
+                    body: String::new(),
+                    links: vec![],
+                });
+            }
+            true
+        });
+        current.bind_links();
+        current.validate()?;
+        Ok(current)
+    }
+}

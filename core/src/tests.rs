@@ -150,6 +150,7 @@ fn world() -> World {
             })
             .collect(),
         notes: String::new(),
+        timeline: Timeline::default(),
         situation: "日没の北門".into(),
     }
 }
@@ -588,24 +589,26 @@ fn wiki_rejects_invalid_roles_and_duplicate_ids() {
 }
 
 #[test]
-fn version_three_library_resets_once() {
-    let dir = tempfile::tempdir().unwrap();
-    let db = open(&dir);
-    let book = db
-        .new_book(db.snapshot().unwrap().revision, world())
-        .unwrap();
-    let opening = db.prepare_opening(book.revision).unwrap();
-    let start = db.commit(opening, "冒頭".into()).unwrap();
-    db.checkpoint(start.revision, "旧版".into()).unwrap();
-    db.lock()
-        .unwrap()
-        .execute_batch("PRAGMA user_version=3")
-        .unwrap();
-    drop(db);
-    let db = open(&dir);
-    assert!(db.books().unwrap().is_empty());
-    let draft = db
-        .new_book(db.snapshot().unwrap().revision, sample_wiki())
-        .unwrap();
-    assert_eq!(open(&dir).snapshot().unwrap(), draft);
+fn older_libraries_reset_once() {
+    for version in [3, 4] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = open(&dir);
+        let book = db
+            .new_book(db.snapshot().unwrap().revision, world())
+            .unwrap();
+        let opening = db.prepare_opening(book.revision).unwrap();
+        let start = db.commit(opening, "冒頭".into()).unwrap();
+        db.checkpoint(start.revision, "旧版".into()).unwrap();
+        db.lock()
+            .unwrap()
+            .pragma_update(None, "user_version", version)
+            .unwrap();
+        drop(db);
+        let db = open(&dir);
+        assert!(db.books().unwrap().is_empty());
+        let draft = db
+            .new_book(db.snapshot().unwrap().revision, sample_wiki())
+            .unwrap();
+        assert_eq!(open(&dir).snapshot().unwrap(), draft);
+    }
 }

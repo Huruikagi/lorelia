@@ -39,9 +39,42 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(section.body, "[[ミナ]]は[[北門]]の門番だった。")
     }
 
+    func testAutomaticRecordSurvivesReloadAndRewindsForRetry() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = LocalStory(subject: "clock", root: root)
+        let initial = try await db.load()
+        let draft = try await db.save(initial, world: sample())
+        let opening = try await db.prepare(draft)
+        let reply = """
+        明日から通れる。
+        【記録】
+        {"at":"0042-03-31 18:30","summary":"夕暮れ","entries":[
+        {"page":"ミナ","category":"人物","heading":"近況","body":"門前で待っている"}],
+        "rules":[{"topic":"北門","previous":"日没で閉門","next":"常時開放","decided":"0042-03-31 18:00","starts":"0042-04-01 00:00"}]}
+        """
+        _ = try await db.finish(opening, stream: StoryStream(text: reply, completed: true))
+        let reopened = LocalStory(subject: "clock", root: root)
+        let story = try await reopened.load()
+        XCTAssertEqual(story.opening, "明日から通れる。")
+        let record = try await reopened.archive(story, turn: 0)
+        XCTAssertEqual(record.changedPages.map(\.title), ["ミナ"])
+        XCTAssertEqual(record.newRules.first?.next, "常時開放")
+        XCTAssertEqual(activeRules(timeline: record.after.timeline).first?.text, "日没で閉門")
+        let retry = try await reopened.prepare(story, rewrite: true)
+        XCTAssertFalse(retry.request().input[0].content.contains("門前で待っている"))
+        do {
+            _ = try await reopened.finish(retry, stream: StoryStream(text: "本文のみ", completed: true))
+            XCTFail("Missing metadata must not overwrite the previous scene")
+        } catch StoryError.InvalidRecord {}
+        let unchanged = try await reopened.load()
+        XCTAssertEqual(unchanged.revision, story.revision)
+    }
+
     @MainActor func testWikiScreensLayOutAtPhoneWidth() async throws {
         let book = Book()
         var world = try sample()
+        let before = world
         var hero = world.pages[0]
         hero.sections = [
             WikiSection(heading: "基本情報", body: "王都と港町を行き来する行商人。28歳。", links: []),
@@ -49,13 +82,17 @@ final class WikiTests: XCTestCase {
             WikiSection(heading: "口調", body: "困ったときほど丁寧な言葉を使う。", links: [])
         ]
         world.replacePage(hero)
+        world.timeline = Timeline(at: "0042-03-31 18:30", summary: "日没直後。ミナが門の外で待っている。", rules: [
+            RuleChange(topic: "北門の通行", previous: "日没になると閉門", next: "常時開放", decided: "0042-03-30 12:00", starts: "0042-04-01 00:00")
+        ])
         book.editor = world
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
         let screens: [(String, AnyView)] = [
             ("index", AnyView(WikiBrowser(book: book))),
-            ("archive", AnyView(WikiBrowser(book: book, archive: world))),
+            ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
+            ("time", AnyView(TimelineEditor(timeline: .constant(world.timeline)))),
             ("article", AnyView(NavigationStack { WikiArticle(world: world, page: world.pages[0]) { _ in } }.tint(.pine))),
             ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))
         ]
