@@ -53,8 +53,9 @@ struct WorldStudio: View {
             }.pickerStyle(.segmented)
             Text(detailHint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        WorldNotificationOption()
         GenerationControls(book: book)
-        primary("世界を作る", icon: "sparkles") { book.plan() }
+        primary("世界を作る", icon: "sparkles") { typing = false; book.plan() }
             .disabled(!book.canGenerate || book.idea.trimmed.isEmpty || book.idea.count > 2000)
         Text("まず設定案を作ります。内容を確認し、好きなところを直してから本編を始められます。")
             .font(.footnote).foregroundStyle(.secondary)

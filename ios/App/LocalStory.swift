@@ -1,6 +1,24 @@
 import CryptoKit
 import Foundation
 
+// Store only retry inputs while a request is outstanding, never credentials,
+// partial model output, or a request to automatically resume generation.
+struct InterruptedGeneration: Codable {
+    let revision: String
+    let kind: GenerationKind
+    let text: String
+    let scale: String
+
+    init(revision: String, kind: GenerationKind, text: String, detail: Detail) {
+        self.revision = revision
+        self.kind = kind
+        self.text = text
+        scale = detail == .deep ? "deep" : detail == .quick ? "quick" : "rich"
+    }
+
+    var detail: Detail { scale == "deep" ? .deep : scale == "quick" ? .quick : .rich }
+}
+
 // Serialize SQLite work off the UI thread. Keep account identifiers out of the DB.
 actor LocalStory {
     private var store: StoryStore?
@@ -24,6 +42,24 @@ actor LocalStory {
         let opened = try StoryStore.open(path: file.path)
         store = opened
         return opened
+    }
+
+    private var retryFile: URL { file.appendingPathExtension("pending") }
+
+    func remember(_ draft: InterruptedGeneration) throws {
+        try Task.checkCancellation()
+        let data = try JSONEncoder().encode(draft)
+        try data.write(to: retryFile, options: [.atomic, .completeFileProtection])
+    }
+
+    func forget() { try? FileManager.default.removeItem(at: retryFile) }
+
+    func interrupted(_ story: StorySnapshot) -> InterruptedGeneration? {
+        defer { forget() }
+        guard let data = try? Data(contentsOf: retryFile),
+              let draft = try? JSONDecoder().decode(InterruptedGeneration.self, from: data),
+              draft.revision == story.revision else { return nil }
+        return draft
     }
 
     func load() throws -> StorySnapshot {

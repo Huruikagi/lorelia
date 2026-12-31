@@ -6,17 +6,33 @@ extension Book {
         let payload = Service.Payload(model: model, request: request)
         let active = try await session()
         try Task.checkCancellation()
-        let (response, elapsed) = try await Service.generate(active, payload: payload) {
+        var counter = PageCounter()
+        var started = false
+        let (response, elapsed) = try await Service.generate(active, payload: payload) { text, delta in
+            if !started {
+                started = true
+                self.lifetime?.report("応答を受信中", step: 1)
+            }
+            if self.buildingWorld {
+                counter.append(delta)
+                if counter.count != self.pageCount {
+                    self.pageCount = counter.count
+                    self.lifetime?.report(self.progressTitle, step: 1)
+                }
+            }
             guard showText else { return }
-            let body = visibleScene(text: $0)
+            let body = visibleScene(text: text)
             if !"【確認】".hasPrefix(body.trimmed) && !body.trimmed.hasPrefix("【確認】") {
                 if self.pending != body { self.pending = body }
-                if self.stage != "場面の変化を記録中", $0.contains("【記録】") {
+                if self.stage != "場面の変化を記録中", text.contains("【記録】") {
                     self.stage = "場面の変化を記録中"
                 }
             }
         }
         try Task.checkCancellation()
+        if !response.text.trimmed.hasPrefix("【検索】") {
+            lifetime?.report("応答を確認中", step: 2)
+        }
         generating = false
         metrics = String(format: "初動 %.2f秒　完了 %.2f秒", response.first ?? elapsed, elapsed) + "\n" + response.tokens
         return response
@@ -27,9 +43,8 @@ extension Book {
         let revising = !creating
         let text = (revising ? request : idea).trimmed
         guard !text.isEmpty, text.count <= 2000 else { return }
-        generating = true
-        buildingWorld = true
-        run(revising ? "修正案を考えています" : "世界を作っています") {
+        let kind: GenerationKind = revising ? .revision : .world
+        run(revising ? "修正案を考えています" : "世界を作っています", generation: kind) {
             let plan = try planWorld(idea: text, current: revising ? self.editor : nil, detail: self.detail)
             let result = try await self.generate(plan, showText: false)
             let world: World
@@ -41,7 +56,9 @@ extension Book {
             if revising {
                 self.proposal = world
             } else {
-                self.display(try await local.apply(.create(world), to: story))
+                let saved = try await local.apply(.create(world), to: story)
+                self.display(saved)
+                await WorldNotice.send(kind: kind, savedID: saved.worldId)
             }
         }
     }
@@ -53,8 +70,7 @@ extension Book {
         guard world.complete else { return }
         let draft = world
         pageProposal = nil
-        generating = true
-        run("ページの修正案を考えています") {
+        run("ページの修正案を考えています", generation: .page) {
             let plan = try planPage(world: draft, id: page.id, idea: instruction)
             let result = try await self.generate(plan, showText: false)
             do { self.pageProposal = try parsePage(text: result.text, world: draft, id: page.id) }
@@ -77,8 +93,7 @@ extension Book {
 
     func suggest() {
         guard canGenerate, reading, let local, let story else { return }
-        generating = true
-        run("候補を考えています") {
+        run("候補を考えています", generation: .suggestions) {
             let request = try await local.suggestions(story)
             let result = try await self.generate(request, showText: false)
             self.suggestions = try parseSuggestions(text: result.text)
@@ -92,10 +107,10 @@ extension Book {
         let opening = story.opening == nil
         let text = draft.trimmed
         guard opening || rewrite || (!text.isEmpty && text.count <= 2000) else { return }
-        generating = true
         rewriting = rewrite
         question = ""
-        run(rewrite ? "別の応答を生成中" : opening ? "最初の場面を描いています" : "物語を生成中") {
+        let kind: GenerationKind = rewrite ? .rewrite : opening ? .opening : .turn
+        run(rewrite ? "別の応答を生成中" : opening ? "最初の場面を描いています" : "物語を生成中", generation: kind) {
             var state = story
             if opening && self.unsaved {
                 state = try await local.save(story, world: self.editor)

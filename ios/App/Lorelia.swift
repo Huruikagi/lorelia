@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct LoreliaApp: App {
+    @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     var body: some Scene { WindowGroup { Reader() } }
 }
 
@@ -27,6 +28,9 @@ final class Book: ObservableObject {
     @Published var suggestions: [String] = []
     @Published var question = ""
     @Published var buildingWorld = false
+    @Published var pageCount = 0
+    @Published var limitedTime = false
+    private(set) var lifetime: GenerationLifetime?
     @Published var rewriting = false
     var acting: Acting {
         switch vault.actingPreference {
@@ -73,13 +77,26 @@ final class Book: ObservableObject {
         panel = nil
     }
 
-    func run(_ label: String, _ work: @escaping @MainActor () async throws -> Void) {
+    func run(_ label: String, generation: GenerationKind? = nil,
+             _ work: @escaping @MainActor () async throws -> Void) {
         guard !busy else { return }
         busy = true
         error = ""
         stage = label
+        pageCount = 0
+        generating = generation != nil
+        buildingWorld = generation == .world
+        let lease = generation.map { _ in
+            GenerationLifetime(title: label) { [weak self] in self?.stop() }
+        }
+        lifetime = lease
         job = Task {
+            var success = false
             defer {
+                lease?.finish(success: success)
+                lifetime = nil
+                limitedTime = false
+                pageCount = 0
                 busy = false
                 generating = false
                 buildingWorld = false
@@ -88,10 +105,32 @@ final class Book: ObservableObject {
                 job = nil
             }
             do {
+                try Task.checkCancellation()
+                lease?.start()
+                limitedTime = lease?.limited ?? false
+                if let generation, let story, let local {
+                    let text: String
+                    switch generation {
+                    case .world: text = idea
+                    case .revision: text = request
+                    case .turn, .rewrite, .suggestions: text = draft
+                    case .opening, .page: text = ""
+                    }
+                    try await local.remember(InterruptedGeneration(revision: story.revision, kind: generation,
+                                                                 text: text, detail: detail))
+                }
+                try Task.checkCancellation()
                 try await work()
+                success = true
                 stage = ""
             } catch {
-                if Task.isCancelled || error is CancellationError { self.error = "中止しました。未完了の文章は保存していません。" }
+                if lease?.expired == true {
+                    self.error = "バックグラウンドでの生成が中断されました。画面を開いたまま、もう一度お試しください。"
+                }
+                else if Task.isCancelled || error is CancellationError { self.error = "中止しました。未完了の文章は保存していません。" }
+                else if lease?.wasBackgrounded == true, let network = error as? URLError {
+                    self.error = "アプリ切り替え後に通信が中断されました（\(network.errorCode)）。入力を確認してもう一度お試しください。"
+                }
                 else if let storage = error as? StoryError {
                     switch storage {
                     case .InvalidRecord: self.error = "場面の記録を読み取れませんでした。本文と設定は保存していません。もう一度生成してください。"
@@ -109,6 +148,7 @@ final class Book: ObservableObject {
                 else if error is DecodingError { self.error = "応答の形式を確認できません。" }
                 else { self.error = "処理を完了できません。" }
             }
+            if generation != nil { await local?.forget() }
         }
     }
 
@@ -187,6 +227,20 @@ final class Book: ObservableObject {
         let saved = try await file.load()
         local = file
         display(saved)
+        if let input = await file.interrupted(saved) {
+            switch input.kind {
+            case .world:
+                if saved.world != nil { screen = .newWorld }
+                idea = input.text
+                detail = input.detail
+            case .turn, .rewrite, .suggestions: draft = input.text
+            case .revision:
+                if reading { screen = .settings }
+                request = input.text
+            case .page, .opening: break
+            }
+            error = "前回の生成は中断されました。最後に保存した内容を確認し、もう一度お試しください。"
+        }
         try await catalog()
     }
 

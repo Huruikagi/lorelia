@@ -68,7 +68,7 @@ jobs:
         continue-on-error: true
         run: |
           data=$(xcrun simctl get_app_container "$DEVICE" com.huruikagi.lorelia data)
-          for screen in index article editor archive time history; do
+          for screen in index article editor archive time history progress; do
             file="$data/Library/Caches/wiki-$screen.png"
             if [[ -f "$file" ]]; then cp "$file" .; fi
           done

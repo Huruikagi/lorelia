@@ -49,6 +49,7 @@ struct Reader: View {
         .background(Color.paper.ignoresSafeArea())
         .preferredColorScheme(.light)
         .tint(.pine)
+        .modifier(WorldNotificationRoute(book: book))
         .onAppear { book.load() }
         .alert("ChatGPTプランに接続しました", isPresented: $book.welcome) {
             Button("続ける") {
@@ -107,7 +108,7 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.7.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.8.0").font(.caption.monospaced()).foregroundStyle(.secondary)
             }
         }.padding(.leading, 20).padding(.trailing, 12).frame(minHeight: 58)
     }

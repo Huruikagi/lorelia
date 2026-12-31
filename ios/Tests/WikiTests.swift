@@ -134,6 +134,7 @@ final class WikiTests: XCTestCase {
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
         let screens: [(String, AnyView)] = [
+            ("progress", AnyView(GenerationProgress(book: book).tint(.pine).background(Color.paper))),
             ("history", AnyView(HistoryView(book: book, local: local, story: story))),
             ("index", AnyView(WikiBrowser(book: book))),
             ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
@@ -142,6 +143,9 @@ final class WikiTests: XCTestCase {
             ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))
         ]
         for (name, screen) in screens {
+            book.buildingWorld = name == "progress"
+            book.generating = book.buildingWorld
+            book.pageCount = book.buildingWorld ? 3 : 0
             let host = UIHostingController(rootView: screen.frame(width: 375, height: 667))
             window.rootViewController = host
             window.isHidden = false

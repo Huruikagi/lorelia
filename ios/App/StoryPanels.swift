@@ -87,6 +87,12 @@ private struct PerformanceSettings: View {
     }
 }
 
+extension Book {
+    var progressTitle: String {
+        buildingWorld && pageCount > 0 ? "設定集が\(pageCount)ページできました" : stage
+    }
+}
+
 struct GenerationProgress: View {
     @ObservedObject var book: Book
     @State private var tip = 0
@@ -102,9 +108,13 @@ struct GenerationProgress: View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 ProgressView()
-                Text(book.stage).font(.callout)
+                Text(book.progressTitle).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                if book.generating { Button("中止") { book.stop() } }
+                if book.generating { Button("中止") { book.stop() }.fixedSize() }
+            }
+            if book.limitedTime && book.generating {
+                Text("アプリを離れると、長い生成は途中で止まることがあります。")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if book.buildingWorld {
                 Label("ヒント　" + tips[tip], systemImage: "lightbulb")

@@ -78,7 +78,8 @@ struct StoryStream {
     var completed = false
     var tokens: String = "未提供"
 
-    mutating func consume(_ data: String, seconds: Double) throws {
+    @discardableResult
+    mutating func consume(_ data: String, seconds: Double) throws -> String? {
         guard data != "[DONE]", let obj = try JSONSerialization.jsonObject(with: Data(data.utf8)) as? [String: Any]
         else { throw Failure("応答が途中で終了しました。") }
         switch obj["type"] as? String {
@@ -86,6 +87,7 @@ struct StoryStream {
             if let delta = obj["delta"] as? String, !delta.isEmpty {
                 first = first ?? seconds
                 text += delta
+                return delta
             }
         case "response.completed":
             guard let res = obj["response"] as? [String: Any], res["status"] as? String == "completed",
@@ -98,6 +100,7 @@ struct StoryStream {
             throw Failure("物語の生成が完了しませんでした。")
         default: break
         }
+        return nil
     }
 }
 
@@ -193,7 +196,7 @@ enum Service {
         }
     }
 
-    @MainActor static func generate(_ session: Session, payload: Payload, update: @escaping (String) -> Void) async throws -> (StoryStream, Double) {
+    @MainActor static func generate(_ session: Session, payload: Payload, update: @escaping (String, String) -> Void) async throws -> (StoryStream, Double) {
         var req = request("/responses", session)
         req.httpMethod = "POST"
         req.httpBody = try JSONEncoder().encode(payload)
@@ -206,9 +209,10 @@ enum Service {
         for try await line in bytes.lines where line.hasPrefix("data:") {
             try Task.checkCancellation()
             let seconds = ProcessInfo.processInfo.systemUptime - start
-            let old = story.text
-            try story.consume(String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces), seconds: seconds)
-            if old != story.text { update(story.text) }
+            let data = String(line.dropFirst(5)).trimmingCharacters(in: .whitespaces)
+            if let delta = try story.consume(data, seconds: seconds) {
+                update(story.text, delta)
+            }
             if story.completed { return (story, seconds) }
         }
         throw Failure("応答が中断されました。未確定の文章は会話に残りません。")
