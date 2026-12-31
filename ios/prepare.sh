@@ -4,6 +4,12 @@ cd "$(dirname "$0")"
 tools=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/lorelia-tools.XXXXXXXX")
 trap 'rm -rf "$tools"' EXIT
 xcodebuild -version
+sdk=$(xcrun --sdk iphoneos --show-sdk-version)
+echo "iPhoneOS SDK $sdk"
+if (( ${sdk%%.*} < 27 )); then
+  echo "Select Xcode 27 or newer with iOS 27 SDK or later." >&2
+  exit 1
+fi
 bash prepare-core.sh "${1:-all}"
 curl --fail --silent --show-error --location --max-time 60 --retry 2 \
   https://github.com/yonaskolb/XcodeGen/releases/download/2.49.1/xcodegen.zip -o "$tools/xcodegen.zip"

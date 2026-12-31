@@ -8,10 +8,6 @@ on:
         options: [sign, validate, upload]
         default: sign
         required: true
-      intel:
-        description: Use a standard Intel Mac if Apple Silicon runners are busy
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -22,7 +18,7 @@ concurrency:
 jobs:
   distribute:
     if: github.ref == 'refs/heads/main' && github.repository == 'Huruikagi/lorelia'
-    runs-on: ${{ inputs.intel && 'macos-26-intel' || 'macos-26' }}
+    runs-on: xcode-27
     environment: ios-signing
     timeout-minutes: 45
     defaults:

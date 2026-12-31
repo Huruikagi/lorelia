@@ -23,7 +23,7 @@
 
 GitHub Actionsの「iOS signing and TestFlight」を選ぶ。実行前にmainのコミットとiOS checksを確認する。
 
-macOSの割り当てに失敗した場合、手動実行時に `intel` をオンにすると標準のIntel Mac（macos-26-intel）を利用できる。通常のiOS checksも手動実行時に同じランナーを選べる。どちらもiPhone向けのビルドを生成する。
+0.10.1から「iOS checks」と署名の両方で[標準の `xcode-27` ランナー](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)を使う。iPhone向けReleaseビルドと署名済みIPAのそれぞれで、[Appleの提出要件](https://developer.apple.com/jp/app-store/submitting/)に合わせてiOS 27 SDK以降を使用し、最低対応OSがiOS 17.4のままであることを検査する。
 
 - `sign` はアーカイブ、署名済みIPAの書き出し、ローカル署名確認まで。サーバーへ送信しない。
 - `validate` はAppleでの検証まで。ビルドをTestFlightに登録しない。
