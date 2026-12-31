@@ -12,7 +12,7 @@ final class LocalStoryTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let first = LocalStory(subject: "first", root: root)
         let emptyStory = try await first.load()
-        let plan = try planWorld(idea: "灯台守の話", current: nil, detail: .rich)
+        let plan = try planWorld(idea: "灯台守の話", current: nil, detail: .rich, eraMode: .automatic)
         let payload = Service.Payload(model: "local", request: plan)
         XCTAssertTrue(payload.input[0].content.contains("灯台守"))
         XCTAssertFalse(payload.store)

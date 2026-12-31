@@ -102,7 +102,7 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.9.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.10.0").font(.caption.monospaced()).foregroundStyle(.secondary)
                 Button { book.panel = .display } label: {
                     Image(systemName: "textformat.size").frame(width: 44, height: 44)
                 }.accessibilityLabel("表示設定").disabled(book.busy)
@@ -113,6 +113,9 @@ struct Reader: View {
     private var options: some View {
         Menu {
             Button("表示設定", systemImage: "textformat.size") { book.panel = .display }
+            if book.local != nil {
+                Button("直近の生成状況", systemImage: "chart.bar") { book.panel = .diagnostics }
+            }
             Button("演技の設定", systemImage: "theatermasks") { book.panel = .preferences }
             if !book.choices.isEmpty {
                 Menu("モデル", systemImage: "cpu") {

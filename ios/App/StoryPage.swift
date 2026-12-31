@@ -71,6 +71,9 @@ struct StoryPage: View {
                             }.id(i)
                         }
                     }
+                    if let outgoing = book.outgoing {
+                        StoryText(outgoing.trimmed, player: true)
+                    }
                     if !book.pending.isEmpty {
                         if book.rewriting { Label("再生成中", systemImage: "arrow.clockwise").font(.caption) }
                         StoryText(book.pending)
@@ -78,8 +81,8 @@ struct StoryPage: View {
                     if !book.metrics.isEmpty {
                         DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
                     }
-                    if let at = story.world?.timeline.at, !at.isEmpty {
-                        Label(at, systemImage: "clock").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+                    if let clock = story.world?.timeline, !clock.at.isEmpty {
+                        Label(clock.date(clock.at), systemImage: "clock").font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     HStack {
                         Label("オートセーブ済み", systemImage: "checkmark.circle")
@@ -101,6 +104,9 @@ struct StoryPage: View {
                 } else if old == .display, originalType != storyType, let readingAnchor {
                     proxy.scrollTo(readingAnchor, anchor: .top)
                 }
+            }
+            .onChange(of: book.outgoing) { _, line in
+                if line != nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: book.pending) { _, text in if !text.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: story.revision) { _, _ in proxy.scrollTo("end", anchor: .bottom) }

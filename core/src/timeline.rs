@@ -8,6 +8,8 @@ use std::collections::BTreeMap;
 pub struct Timeline {
     #[serde(default)]
     pub at: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub era: String,
     #[serde(default)]
     pub summary: String,
     #[serde(default)]
@@ -29,8 +31,8 @@ pub struct ActiveRule {
     pub text: String,
 }
 
-pub(crate) const CLOCK_GUIDE: &str = r#"作中日時は現実の時計を使わず半角の YYYY-MM-DD HH:MM（24時間制、4桁の年、月日は通常の暦）で揃えます。架空の年号は作品内の通し年に換算し、本文の呼称を守ります。月末や「来月から」は具体的な日時に換算し、日付からの施行は00:00。開始時に未指定の年は便宜上0001とし、記録のために補った数字を本文に出しません。
-正式に決定した規則の変更は rules に {"topic":"対象の名前","previous":"変更前の規則","next":"変更後の規則","decided":"0001-03-30 12:00","starts":"0001-04-01 00:00"} の形式で記録。決定日時と施行日時を区別し、同じ規則は同じtopicを使用。これは形式例であり物語にない事実は加えません。
+pub(crate) const CLOCK_GUIDE: &str = r#"作中日時は現実の時計を使わず半角の YYYY-MM-DD HH:MM（24時間制、4桁の年、月日は通常の暦）で揃えます。年は作中の数字をそのままゼロ埋めし、年号を日時の値に混ぜません。月末や「来月から」は具体的な日時に換算し、日付からの施行は00:00。既に日時があればそこから続け、年越しでは年を1増やします。本文や設定集で年を書くときはtimeline.eraの呼称を数字の前に付け、先頭のゼロは省きます。年号が空なら独自の年号を付けません。
+正式に決定した規則の変更は rules に {"topic":"対象の名前","previous":"変更前の規則","next":"変更後の規則","decided":"0318-03-30 12:00","starts":"0318-04-01 00:00"} の形式で記録。決定日時と施行日時を区別し、同じ規則は同じtopicを使用。これは形式例であり物語にない事実は加えません。
 "#;
 
 #[uniffi::export]
@@ -61,6 +63,9 @@ pub fn valid_time(value: &str) -> bool {
 impl Timeline {
     pub(crate) fn validate(&self) -> Result<()> {
         if ((!self.at.is_empty() || !self.rules.is_empty()) && !valid_time(&self.at))
+            || self.era.trim() != self.era
+            || self.era.chars().count() > 24
+            || self.era.chars().any(char::is_control)
             || self.summary.chars().count() > 4000
             || self.rules.len() > 256
         {
@@ -132,6 +137,21 @@ impl Timeline {
         }
         text
     }
+}
+
+#[uniffi::export]
+pub fn story_date(value: &str, era: &str) -> String {
+    if !valid_time(value) {
+        return value.to_owned();
+    }
+    let number = |a, b| value[a..b].trim_start_matches('0');
+    format!(
+        "{era}{}年{}月{}日 {}",
+        number(0, 4),
+        number(5, 7),
+        number(8, 10),
+        &value[11..]
+    )
 }
 
 #[uniffi::export]

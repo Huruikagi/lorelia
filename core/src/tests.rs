@@ -176,7 +176,7 @@ fn world_generation_and_revision_do_not_enter_play_history() {
         db.prepare_opening(empty.revision.clone()),
         Err(StoryError::WrongStage)
     ));
-    let idea = plan_world("  夜の門  ".into(), None, Detail::Quick).unwrap();
+    let idea = plan_world("  夜の門  ".into(), None, Detail::Quick, EraMode::Automatic).unwrap();
     assert!(idea.input[0].content.contains("夜の門"));
     let parsed = parse_world(format!("```json\n{}\n```", world().encode().unwrap())).unwrap();
     let draft = db.save_world(empty.revision, parsed.clone()).unwrap();
@@ -184,6 +184,7 @@ fn world_generation_and_revision_do_not_enter_play_history() {
         "設定相談だけの言葉".into(),
         Some(parsed.clone()),
         Detail::Quick,
+        EraMode::Automatic,
     )
     .unwrap();
     assert!(edit.input[0].content.contains("親しい行商人"));
@@ -221,7 +222,7 @@ fn world_generation_and_revision_do_not_enter_play_history() {
 #[test]
 fn bad_world_is_rejected_without_replacing_saved_data() {
     assert_eq!(
-        plan_world(" ".into(), None, Detail::Quick).unwrap_err(),
+        plan_world(" ".into(), None, Detail::Quick, EraMode::Automatic).unwrap_err(),
         StoryError::Empty
     );
     for raw in [
@@ -465,8 +466,8 @@ fn suggestions_are_read_only_and_instructions_are_scoped() {
     assert!(request.instructions.contains("【確認】"));
     let default = direct_scene(turn.request(), Acting::Natural, Mismatch::Describe);
     assert!(!default.instructions.contains("【確認】"));
-    let quick = plan_world("夜".into(), None, Detail::Quick).unwrap();
-    let deep = plan_world("夜".into(), None, Detail::Deep).unwrap();
+    let quick = plan_world("夜".into(), None, Detail::Quick, EraMode::Automatic).unwrap();
+    let deep = plan_world("夜".into(), None, Detail::Deep, EraMode::Automatic).unwrap();
     assert_ne!(quick.instructions, deep.instructions);
 }
 

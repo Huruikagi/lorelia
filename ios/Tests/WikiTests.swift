@@ -126,7 +126,7 @@ final class WikiTests: XCTestCase {
             WikiSection(heading: "口調", body: "困ったときほど丁寧な言葉を使う。", links: [])
         ]
         world.replacePage(hero)
-        world.timeline = Timeline(at: "0042-03-31 18:30", summary: "日没直後。ミナが門の外で待っている。", rules: [
+        world.timeline = Timeline(at: "0042-03-31 18:30", era: "王国暦", summary: "日没直後。ミナが門の外で待っている。", rules: [
             RuleChange(topic: "北門の通行", previous: "日没になると閉門", next: "常時開放", decided: "0042-03-30 12:00", starts: "0042-04-01 00:00")
         ])
         book.editor = world
@@ -143,7 +143,15 @@ final class WikiTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
+        var trace = GenerationTrace(operation: "世界を作っています", estimate: Detail.deep.estimate, started: Date())
+        trace.pages = 5
+        trace.stage = "設定集が5ページできました"
+        trace.result = "短時間の実行枠が期限切れ"
+        trace.lastProgress = Date()
+        trace.ended = Date()
         let screens: [(String, AnyView)] = [
+            ("diagnostics", AnyView(NavigationStack { GenerationDiagnostics(trace: trace) }.readingAppearance())),
+            ("outgoing", AnyView(transcript)),
             ("settings", AnyView(settings)),
             ("settings-dark", AnyView(settings)),
             ("reading", AnyView(transcript)),
@@ -164,14 +172,23 @@ final class WikiTests: XCTestCase {
             defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
             book.buildingWorld = name == "progress"
             book.generating = book.buildingWorld
-            book.pageCount = book.buildingWorld ? 3 : 0
+            book.detail = .deep
+            book.stage = book.buildingWorld ? "世界を作っています" : ""
+            book.pageCount = book.buildingWorld ? 5 : 0
+            book.worldUnits = book.detail.progressUnits(pages: book.pageCount)
+            if name == "outgoing" {
+                book.beginInput(.turn)
+                book.pending = "霧の向こうから、鈴の音が聞こえる。"
+            } else {
+                book.endInput(committed: false)
+            }
             let host = UIHostingController(rootView: screen.defaultAppStorage(defaults).frame(width: 375, height: 667))
             window.rootViewController = host
             window.isHidden = false
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if name == "history" { try await Task.sleep(for: .milliseconds(400)) }
+            if ["diagnostics", "time", "outgoing", "history"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
                 try await Task.sleep(for: .milliseconds(250))
                 XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")

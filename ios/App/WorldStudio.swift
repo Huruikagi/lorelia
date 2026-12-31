@@ -53,6 +53,18 @@ struct WorldStudio: View {
             }.pickerStyle(.segmented)
             Text(detailHint).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
         }
+        VStack(alignment: .leading, spacing: 10) {
+            Text("年号").font(.headline)
+            Picker("年号", selection: $book.eraMode) {
+                Text("指定に従う").tag(EraMode.automatic)
+                Text("なし").tag(EraMode.plain)
+                Text("あり").tag(EraMode.named)
+            }.pickerStyle(.segmented)
+            Text(book.eraMode == .named ? "年号の指定がなければ、AIが舞台に合った名前を考えます。"
+                 : book.eraMode == .plain ? "年号を付けず、年を数字で表示します。"
+                 : "「星航暦318年」のように入力すると、その年号を使います。指定がなければ年号は付きません。")
+                .font(.footnote).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+        }
         WorldNotificationOption()
         GenerationControls(book: book)
         primary("世界を作る", icon: "sparkles") { typing = false; book.plan() }

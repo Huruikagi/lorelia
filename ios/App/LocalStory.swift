@@ -8,14 +8,17 @@ struct InterruptedGeneration: Codable {
     let kind: GenerationKind
     let text: String
     let scale: String
+    private let era: String?
 
-    init(revision: String, kind: GenerationKind, text: String, detail: Detail) {
+    init(revision: String, kind: GenerationKind, text: String, detail: Detail, eraMode: EraMode = .automatic) {
         self.revision = revision
         self.kind = kind
         self.text = text
+        era = eraMode == .named ? "named" : eraMode == .plain ? "plain" : nil
         scale = detail == .deep ? "deep" : detail == .quick ? "quick" : "rich"
     }
 
+    var eraMode: EraMode { era == "named" ? .named : era == "plain" ? .plain : .automatic }
     var detail: Detail { scale == "deep" ? .deep : scale == "quick" ? .quick : .rich }
 }
 

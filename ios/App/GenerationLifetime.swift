@@ -12,7 +12,9 @@ enum GenerationKind: String, Codable {
 final class GenerationLifetime {
     private let title: String
     private var subtitle = "準備中"
-    private var units: Int64 = 0
+    private(set) var units: Int64 = 0
+    private(set) var trace: GenerationTrace
+    private let onUpdate: ((GenerationTrace) -> Void)?
     private var shortTask: UIBackgroundTaskIdentifier = .invalid
     private var continued: BGTask?
     private var identifier: String?
@@ -22,7 +24,10 @@ final class GenerationLifetime {
     private(set) var wasBackgrounded = false
     private(set) var limited = false
 
-    init(title: String, interrupt: @escaping () -> Void) {
+    init(title: String, detail: Detail? = nil, onUpdate: ((GenerationTrace) -> Void)? = nil,
+         interrupt: @escaping () -> Void) {
+        trace = GenerationTrace(operation: title, estimate: detail?.estimate, started: Date())
+        self.onUpdate = onUpdate
         self.title = title
         self.interrupt = interrupt
     }
@@ -32,17 +37,19 @@ final class GenerationLifetime {
         // Protect setup and the interval before iOS hands off the longer task.
         shortTask = UIApplication.shared.beginBackgroundTask(withName: "Lorelia.Generation") { [weak self] in
             guard let self, self.shortTask != .invalid else { return }
-            self.expire()
+            self.expire(reason: "短時間の実行枠が期限切れ")
         }
         if #available(iOS 26.0, *), UIApplication.shared.applicationState == .active {
             requestContinuation()
         }
         limited = identifier == nil
+        onUpdate?(trace)
     }
 
     @available(iOS 26.0, *)
     private func requestContinuation() {
         guard let bundle = Bundle.main.bundleIdentifier else { return }
+        trace.continuation = "登録できず"
         let id = bundle + ".generation." + UUID().uuidString
         let scheduler = BGTaskScheduler.shared
         guard scheduler.register(forTaskWithIdentifier: id, using: .main, launchHandler: { [weak self] task in
@@ -53,8 +60,9 @@ final class GenerationLifetime {
                     return
                 }
                 self.continued = job
+                self.trace.continuation = "開始済み"
                 job.expirationHandler = { [weak self] in
-                    Task { @MainActor in self?.expire() }
+                    Task { @MainActor in self?.expire(reason: "継続処理が期限切れ") }
                 }
                 self.endShortTask()
                 self.refresh()
@@ -64,38 +72,51 @@ final class GenerationLifetime {
         let request = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)
         request.strategy = .fail
         identifier = id
+        trace.continuation = "開始待ち"
         do { try scheduler.submit(request) }
-        catch { identifier = nil }
+        catch {
+            identifier = nil
+            trace.continuation = "要求失敗（\((error as NSError).code)）"
+        }
     }
 
     func enterBackground() {
         guard !finished else { return }
         wasBackgrounded = true
-        if shortTask == .invalid && identifier == nil { expire() }
+        if trace.background == nil { trace.background = Date() }
+        onUpdate?(trace)
+        if shortTask == .invalid && identifier == nil { expire(reason: "バックグラウンド実行枠なし") }
     }
 
     // Stages reflect receipt of data, completion of the stream and commit.
     // No estimate of the final number of pages or tokens is available.
-    func report(_ text: String, step: Int64) {
+    func report(_ text: String, step: Int64, pages: Int? = nil) {
         guard !finished, text != subtitle || step > units else { return }
         subtitle = text
-        units = max(units, step)
+        trace.stage = text
+        if let pages { trace.pages = pages }
+        if step > units { trace.lastProgress = Date() }
+        units = max(units, min(step, 999))
         refresh()
     }
 
     private func refresh() {
         if #available(iOS 26.0, *), let job = continued as? BGContinuedProcessingTask {
-            job.progress.totalUnitCount = 3
-            job.progress.completedUnitCount = units
+            if job.progress.totalUnitCount != 1000 { job.progress.totalUnitCount = 1000 }
+            if job.progress.completedUnitCount < units {
+                job.progress.completedUnitCount = units
+                trace.progressUpdates += 1
+            }
             job.updateTitle(title, subtitle: subtitle)
         }
+        onUpdate?(trace)
     }
 
-    func expire() {
+    func expire(reason: String = "実行期限切れ") {
         guard !finished else { return }
         expired = true
         interrupt?()
-        finish(success: false)
+        finish(success: false, result: reason)
     }
 
     private func endShortTask() {
@@ -106,17 +127,19 @@ final class GenerationLifetime {
         }
     }
 
-    func finish(success: Bool) {
+    func finish(success: Bool, result: String? = nil) {
         guard !finished else { return }
         finished = true
         interrupt = nil
+        trace.ended = Date()
+        trace.result = result ?? (success ? "完了" : "中止")
+        if success {
+            units = 1000
+            subtitle = "完了"
+        }
+        continued?.expirationHandler = nil
+        refresh()
         if let task = continued {
-            task.expirationHandler = nil
-            if success {
-                units = 3
-                subtitle = "完了"
-                refresh()
-            }
             task.setTaskCompleted(success: success)
             continued = nil
         } else if let identifier {

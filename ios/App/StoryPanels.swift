@@ -12,6 +12,7 @@ struct StoryPanel: View {
                 case .saves: LibraryView(book: book, saves: true)
                 case .preferences: PerformanceSettings(book: book)
                 case .display: DisplaySettings()
+                case .diagnostics: GenerationDiagnostics(trace: book.lastTrace)
                 case .suggestions:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
@@ -108,8 +109,8 @@ struct GenerationProgress: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                ProgressView()
-                Text(book.progressTitle).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
+                if !book.buildingWorld || book.pageCount == 0 { ProgressView() }
+                Text(book.buildingWorld ? book.stage : book.progressTitle).font(.callout.bold()).fixedSize(horizontal: false, vertical: true)
                 Spacer()
                 if book.generating { Button("中止") { book.stop() }.fixedSize() }
             }
@@ -118,6 +119,22 @@ struct GenerationProgress: View {
                     .font(.caption).foregroundStyle(.secondary)
             }
             if book.buildingWorld {
+                if book.pageCount > 0 {
+                    ProgressView(value: Double(book.worldUnits), total: 1000)
+                        .accessibilityLabel("世界作成の進捗")
+                        .accessibilityValue(book.progressTitle)
+                }
+                ViewThatFits(in: .horizontal) {
+                    HStack {
+                        if book.pageCount > 0 { Text(book.progressTitle) }
+                        Spacer()
+                        Text(book.detail.estimate).foregroundStyle(.secondary)
+                    }.fixedSize(horizontal: true, vertical: false)
+                    VStack(alignment: .leading, spacing: 4) {
+                        if book.pageCount > 0 { Text(book.progressTitle) }
+                        Text(book.detail.estimate).foregroundStyle(.secondary)
+                    }
+                }.font(.caption.monospacedDigit())
                 Label("ヒント　" + tips[tip], systemImage: "lightbulb")
                     .font(.footnote).foregroundStyle(Color.pine)
                     .task {

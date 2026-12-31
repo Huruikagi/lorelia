@@ -90,6 +90,52 @@ fn dates_and_multiple_rule_changes() {
 }
 
 #[test]
+fn era_and_new_year_survive_rewrite_copy_and_reload() {
+    let (dir, db, draft) = prepared();
+    let base = draft.world.unwrap();
+    assert_eq!(base.timeline.era, "");
+    assert!(!base.encode().unwrap().contains("\"era\""));
+    assert_eq!(story_date("2026-01-01 07:30", ""), "2026年1月1日 07:30");
+    assert_eq!(
+        story_date("0318-12-31 23:59", "星航暦"),
+        "星航暦318年12月31日 23:59"
+    );
+    let mut data = serde_json::to_value(base).unwrap();
+    data["timeline"] = json!({
+        "at":"0318-12-31 23:59", "era":"星航暦",
+        "rules":[{"topic":"門","previous":"閉門","next":"開門",
+                  "decided":"0318-12-31 22:00","starts":"0319-01-01 00:00"}]
+    });
+    let world = parse_created_world(data.to_string(), EraMode::Named).unwrap();
+    let plain = parse_created_world(data.to_string(), EraMode::Plain).unwrap();
+    assert_eq!(plain.timeline.era, "");
+    assert_eq!(plain.timeline.rules, world.timeline.rules);
+    assert_eq!(active_rules(world.timeline.clone())[0].text, "閉門");
+    let draft = db.new_book(draft.revision, world.clone()).unwrap();
+    let pending = db.prepare_opening(draft.revision).unwrap();
+    assert!(pending.request().input[0].content.contains("星航暦"));
+    let initial = db.commit_scene(pending, next("0319-01-01 00:00")).unwrap();
+    let redo = db.rewrite(initial.revision).unwrap();
+    let state = db.commit_scene(redo, next("0319-01-01 00:01")).unwrap();
+    let reopened = StoryStore::open(dir.path().join("test.db").to_str().unwrap().into()).unwrap();
+    let timeline = reopened.snapshot().unwrap().world.unwrap().timeline;
+    assert_eq!(
+        story_date(&timeline.at, &timeline.era),
+        "星航暦319年1月1日 00:01"
+    );
+    assert_eq!(active_rules(timeline)[0].text, "開門");
+    let copy = reopened
+        .select_book(state.revision, state.world_id.unwrap(), true)
+        .unwrap();
+    assert_eq!(copy.world, Some(world));
+    data["timeline"]["era"] = json!("");
+    assert!(parse_created_world(data.to_string(), EraMode::Named).is_err());
+    data["timeline"] = json!({});
+    assert!(parse_created_world(data.to_string(), EraMode::Automatic).is_err());
+    assert!(parse_world(data.to_string()).is_ok());
+}
+
+#[test]
 fn preview_never_leaks_partial_metadata() {
     for tail in [
         "",

@@ -1,6 +1,13 @@
 import Foundation
 
 extension Book {
+    func reportWorld(_ title: String, units: Int64, pages: Int) {
+        guard buildingWorld else { return }
+        if pages != pageCount { pageCount = pages }
+        if units > worldUnits { worldUnits = units }
+        lifetime?.report(title, step: worldUnits, pages: pages)
+    }
+
     private func generate(_ request: Generation, showText: Bool) async throws -> StoryStream {
         try Task.checkCancellation()
         let payload = Service.Payload(model: model, request: request)
@@ -11,13 +18,14 @@ extension Book {
         let (response, elapsed) = try await Service.generate(active, payload: payload) { text, delta in
             if !started {
                 started = true
-                self.lifetime?.report("応答を受信中", step: 1)
+                self.lifetime?.report("応答を受信中", step: self.buildingWorld ? 10 : 330)
             }
             if self.buildingWorld {
                 counter.append(delta)
-                if counter.count != self.pageCount {
-                    self.pageCount = counter.count
-                    self.lifetime?.report(self.progressTitle, step: 1)
+                let units = counter.units(for: self.detail)
+                if units > self.worldUnits || counter.count != self.pageCount {
+                    let label = counter.count == 0 ? "応答を受信中" : "設定集が\(counter.count)ページできました"
+                    self.reportWorld(label, units: units, pages: counter.count)
                 }
             }
             guard showText else { return }
@@ -30,8 +38,11 @@ extension Book {
             }
         }
         try Task.checkCancellation()
-        if !response.text.trimmed.hasPrefix("【検索】") {
-            lifetime?.report("応答を確認中", step: 2)
+        if buildingWorld {
+            stage = "設定を確認中"
+            reportWorld(stage, units: 930, pages: pageCount)
+        } else if !response.text.trimmed.hasPrefix("【検索】") {
+            lifetime?.report("応答を確認中", step: 660)
         }
         generating = false
         metrics = String(format: "初動 %.2f秒　完了 %.2f秒", response.first ?? elapsed, elapsed) + "\n" + response.tokens
@@ -45,18 +56,21 @@ extension Book {
         guard !text.isEmpty, text.count <= 2000 else { return }
         let kind: GenerationKind = revising ? .revision : .world
         run(revising ? "修正案を考えています" : "世界を作っています", generation: kind) {
-            let plan = try planWorld(idea: text, current: revising ? self.editor : nil, detail: self.detail)
+            let plan = try planWorld(idea: text, current: revising ? self.editor : nil, detail: self.detail, eraMode: self.eraMode)
             let result = try await self.generate(plan, showText: false)
             let world: World
             do {
                 world = revising ? try parseRevision(text: result.text, current: self.editor)
-                                 : try parseWorld(text: result.text)
+                                 : try parseCreatedWorld(text: result.text, eraMode: self.eraMode)
             }
             catch { throw Failure("AIの応答から設定を読み取れませんでした。入力はそのままです。もう一度試してください。") }
             if revising {
                 self.proposal = world
             } else {
+                self.stage = "世界を保存中"
+                self.reportWorld(self.stage, units: 970, pages: world.pages.count)
                 let saved = try await local.apply(.create(world), to: story)
+                self.worldUnits = 1000
                 self.display(saved)
                 await WorldNotice.send(kind: kind, savedID: saved.worldId)
             }
@@ -135,8 +149,10 @@ extension Book {
                 return
             }
             self.stage = "物語を保存中"
-            self.updateStory(try await local.finish(turn, stream: response))
-            if !rewrite { self.draft = "" }
+            let saved = try await local.finish(turn, stream: response)
+            self.endInput(committed: true)
+            self.updateStory(saved)
+            if opening && !rewrite { self.draft = "" }
             self.suggestions = []
             self.idea = ""
             self.request = ""

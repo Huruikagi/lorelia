@@ -4,6 +4,12 @@ import Foundation
 // does not accept the world: the final response still goes through parseWorld.
 struct PageCounter {
     private(set) var count = 0
+    // Count real data within the current page in small steps so long
+    // biographies also advance the system indicator before a page closes.
+    func units(for detail: Detail) -> Int64 {
+        detail.progressUnits(pages: count, partialBytes: page.count)
+    }
+
     private var depth = 0
     private var inString = false
     private var escaped = false

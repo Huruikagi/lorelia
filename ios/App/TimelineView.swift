@@ -1,7 +1,8 @@
 import SwiftUI
 
 extension Timeline {
-    static let blank = Timeline(at: "", summary: "", rules: [])
+    static let blank = Timeline(at: "", era: "", summary: "", rules: [])
+    func date(_ value: String) -> String { storyDate(value: value, era: era) }
     var valid: Bool { validTimeline(timeline: self) }
 }
 
@@ -10,7 +11,7 @@ struct TimelineSummary: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(timeline.at.isEmpty ? "日時は未設定" : timeline.at, systemImage: "clock")
+            Label(timeline.at.isEmpty ? "日時は未設定" : timeline.date(timeline.at), systemImage: "clock")
                 .font(.headline.monospacedDigit()).foregroundStyle(Color.pine)
             if !timeline.summary.isEmpty { Text(timeline.summary).lineSpacing(5) }
             if !timeline.rules.isEmpty {
@@ -28,8 +29,8 @@ struct TimelineSummary: View {
                         let rule = rules[i]
                         VStack(alignment: .leading, spacing: 6) {
                             Text(rule.topic).bold()
-                            Label("決定　" + rule.decided, systemImage: "checkmark.circle")
-                            Label((rule.starts > timeline.at ? "予定　" : "適用　") + rule.starts, systemImage: "calendar")
+                            Label("決定　" + timeline.date(rule.decided), systemImage: "checkmark.circle")
+                            Label((rule.starts > timeline.at ? "予定　" : "適用　") + timeline.date(rule.starts), systemImage: "calendar")
                             Text(rule.previous + " → " + rule.next).foregroundStyle(.primary)
                         }.font(.footnote).monospacedDigit()
                             .frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
@@ -49,6 +50,7 @@ struct TimelineEditor: View {
     @Binding var timeline: Timeline
     @Environment(\.dismiss) private var dismiss
     @State private var at: String
+    @State private var era: String
     @State private var summary: String
     @State private var rules: [RuleDraft]
     @State private var discard = false
@@ -56,20 +58,24 @@ struct TimelineEditor: View {
     init(timeline: Binding<Timeline>) {
         _timeline = timeline
         _at = State(initialValue: timeline.wrappedValue.at)
+        _era = State(initialValue: timeline.wrappedValue.era)
         _summary = State(initialValue: timeline.wrappedValue.summary)
         _rules = State(initialValue: timeline.wrappedValue.rules.map { RuleDraft(value: $0) })
     }
 
     private var draft: Timeline {
-        Timeline(at: at.trimmed, summary: summary.trimmed, rules: rules.map(\.value))
+        Timeline(at: at.trimmed, era: era.trimmed, summary: summary.trimmed, rules: rules.map(\.value))
     }
 
     private func timestamp(_ title: String, _ text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.caption.bold()).foregroundStyle(Color.pine)
-            TextField("0001-03-31 18:00", text: text)
+            TextField("0318-03-31 18:00", text: text)
                 .monospacedDigit().keyboardType(.asciiCapable).autocorrectionDisabled()
-            if !text.wrappedValue.isEmpty && !validTime(value: text.wrappedValue) {
+            if validTime(value: text.wrappedValue) {
+                Text(storyDate(value: text.wrappedValue, era: era.trimmed))
+                    .font(.footnote).foregroundStyle(.secondary)
+            } else if !text.wrappedValue.isEmpty {
                 Text("年4桁、月日と時分は各2桁で入力してください。").font(.caption).foregroundStyle(Color.warningText)
             }
         }
@@ -79,10 +85,14 @@ struct TimelineEditor: View {
         NavigationStack {
             Form {
                 Section {
+                    TextField("年号（任意・例　星航暦）", text: $era)
+                    if !era.isEmpty {
+                        Button("年号を外す") { era = "" }.font(.footnote)
+                    }
                     timestamp("作中日時", $at)
                     TextField("現在地・同行者・約束など", text: $summary, axis: .vertical).lineLimit(3...10)
                 } footer: {
-                    Text("物語の中の日時を24時間制で指定します。例　0042-03-31 18:00\n本編の生成時に日時と状況が更新されます。")
+                    Text("年号は24字まで。年号の変更で日付やルールの適用時刻は変わりません。年は4桁、時刻は24時間制です。\n本編の生成時に日時と状況が更新されます。")
                 }
                 ForEach($rules) { $item in
                     Section {
@@ -162,7 +172,7 @@ struct RecordChanges: View {
                 }
             }
             ForEach(record.newRules, id: \.self) { rule in
-                Label(rule.topic + "　" + rule.starts + "から " + rule.next, systemImage: "calendar")
+                Label(rule.topic + "　" + record.after.timeline.date(rule.starts) + "から " + rule.next, systemImage: "calendar")
             }
         }
     }

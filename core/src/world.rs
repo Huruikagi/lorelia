@@ -59,6 +59,13 @@ pub enum Detail {
     Deep,
 }
 
+#[derive(Clone, Copy, uniffi::Enum)]
+pub enum EraMode {
+    Automatic,
+    Plain,
+    Named,
+}
+
 fn guide() -> String {
     let templates = wiki_templates()
         .into_iter()
@@ -74,7 +81,12 @@ fn guide() -> String {
 }
 
 #[uniffi::export]
-pub fn plan_world(idea: String, current: Option<World>, detail: Detail) -> Result<Generation> {
+pub fn plan_world(
+    idea: String,
+    current: Option<World>,
+    detail: Detail,
+    era_mode: EraMode,
+) -> Result<Generation> {
     let idea = idea.trim();
     if idea.is_empty() {
         return Err(StoryError::Empty);
@@ -87,7 +99,13 @@ pub fn plan_world(idea: String, current: Option<World>, detail: Detail) -> Resul
         instructions.push_str(r#"出力は {"title":"短い題名","setting":"舞台の概要とルール","player":"ユーザーが演じる人物のページ名","situation":"開始時の場所・時間と事件","pages":[]} 。pagesには上記の形式で複数のページを入れ、idは不要です。全ページを別名にし、playerは該当するtitleそのものを記入します。初めの場面では行動の余地を残します。明示指定を優先して次の規模を目安にしてください。
 "#);
         instructions.push_str(CLOCK_GUIDE);
-        instructions.push_str(r#"最上位に "timeline":{"at":"開始日時","rules":[]} を追加し、開始時点で決定済みの規則変更はここに入れます。"#);
+        instructions.push_str(r#"最上位に "timeline":{"at":"開始日時","era":"","rules":[]} を必ず追加し、開始時点で決定済みの規則変更はここに入れます。希望にある年・月末・日没などを優先し、指定がなければ時代・技術水準・歴史や人物の来歴にふさわしい開始年を選び、年表と最初の状況を揃えます。建国元年のように意味がある場合に限り1年から始めます。記入例の年は流用しません。eraは年の前に置く名称だけ（例「星航暦」、24字以内）です。
+"#);
+        instructions.push_str(match era_mode {
+            EraMode::Automatic => "希望に年号があればその名称を使い、指定がなければeraは空文字にします。\n",
+            EraMode::Plain => "年号は使いません。eraは空文字にします。\n",
+            EraMode::Named => "必ず年号を使います。希望の名称を優先し、なければ舞台に合う名称を考え、eraに入れます。\n",
+        });
         instructions.push_str(match detail {
             Detail::Quick => "手軽に。自分、相手、場所など計2〜3ページ。各1〜2見出し、100字程度。",
             Detail::Rich => "じっくり。人物、場所、組織など計4〜7ページ。各3〜5見出し、300字程度。人物の動機・関係や舞台の習慣を結びます。",
@@ -159,6 +177,22 @@ pub fn parse_world(text: String) -> Result<World> {
         timeline: d.timeline.unwrap_or_default(),
     }
     .ready()
+}
+
+// Only newly generated settings require a starting date. Previously saved
+// worlds and manually entered settings can still have an unset clock.
+#[uniffi::export]
+pub fn parse_created_world(text: String, era_mode: EraMode) -> Result<World> {
+    let mut world = parse_world(text)?;
+    if world.timeline.at.is_empty() {
+        return Err(StoryError::InvalidWorld);
+    }
+    match era_mode {
+        EraMode::Plain => world.timeline.era.clear(),
+        EraMode::Named if world.timeline.era.is_empty() => return Err(StoryError::InvalidWorld),
+        _ => {}
+    }
+    Ok(world)
 }
 
 #[uniffi::export]

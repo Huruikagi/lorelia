@@ -3,6 +3,82 @@ import UserNotifications
 @testable import Lorelia
 
 final class GenerationTests: XCTestCase {
+    func testProgressTracksRealDataAndLeavesRoomForSaving() {
+        for detail: Detail in [.quick, .rich, .deep] {
+            var count = PageCounter()
+            count.append(#"{"pages":["#)
+            var previous = count.units(for: detail)
+            for i in 1...(detail.pageRange.upperBound + 2) {
+                if i > 1 { count.append(",") }
+                count.append(#"{"title":"門","sections":[{"body":""# + String(repeating: "夜", count: 500))
+                XCTAssertEqual(count.count, i - 1)
+                let partial = count.units(for: detail)
+                XCTAssertGreaterThan(partial, previous)
+                count.append(#""}]}"#)
+                XCTAssertEqual(count.count, i)
+                let units = count.units(for: detail)
+                XCTAssertGreaterThan(units, partial)
+                XCTAssertLessThan(units, 900)
+                previous = units
+            }
+        }
+        XCTAssertGreaterThan(Detail.quick.progressUnits(pages: 2), Detail.rich.progressUnits(pages: 2))
+        XCTAssertGreaterThan(Detail.rich.progressUnits(pages: 2), Detail.deep.progressUnits(pages: 2))
+    }
+
+    @MainActor func testTraceDistinguishesExpiredAndCompletedWork() throws {
+        var history = [GenerationTrace]()
+        let lease = GenerationLifetime(title: "世界を作っています", detail: .deep, onUpdate: { history.append($0) }) {}
+        lease.report("受信中", step: 10)
+        lease.report("設定集が2ページできました", step: 160, pages: 2)
+        lease.report("確認", step: 10)
+        XCTAssertEqual(lease.units, 160)
+        lease.expire(reason: "短時間の実行枠が期限切れ")
+        lease.finish(success: true)
+        XCTAssertEqual(lease.units, 160)
+        let trace = try XCTUnwrap(history.last)
+        XCTAssertEqual(trace.pages, 2)
+        XCTAssertNotNil(trace.lastProgress)
+        XCTAssertEqual(trace.result, "短時間の実行枠が期限切れ")
+        XCTAssertEqual(trace.estimate, "とことん　目安 8〜12ページ")
+        let new = GenerationLifetime(title: "世界を作っています") {}
+        XCTAssertEqual(new.units, 0)
+        new.report("保存中", step: 970)
+        XCTAssertLessThan(new.units, 1000)
+        new.finish(success: true)
+        XCTAssertEqual(new.units, 1000)
+    }
+
+    @MainActor func testOutgoingRowAndRetryInput() async throws {
+        let book = Book()
+        let input = "  北門を開ける。\n「どうぞ」 "
+        book.draft = input
+        for kind: GenerationKind in [.opening, .rewrite, .suggestions, .world, .revision, .page] {
+            book.beginInput(kind)
+            XCTAssertNil(book.outgoing)
+            XCTAssertEqual(book.draft, input)
+        }
+        book.beginInput(.turn)
+        XCTAssertTrue(book.draft.isEmpty)
+        XCTAssertEqual(book.outgoing, input)
+        book.pending = "応答の途中"
+        book.endInput(committed: false)
+        XCTAssertNil(book.outgoing)
+        XCTAssertTrue(book.pending.isEmpty)
+        XCTAssertEqual(book.draft, input)
+        book.run("物語を生成中", generation: .turn) { XCTFail("Cancelled before work") }
+        XCTAssertEqual(book.outgoing, input)
+        book.stop()
+        for _ in 0..<100 where book.busy { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertFalse(book.busy)
+        XCTAssertEqual(book.draft, input)
+        XCTAssertNil(book.outgoing)
+        book.beginInput(.turn)
+        book.endInput(committed: true)
+        XCTAssertNil(book.outgoing)
+        XCTAssertTrue(book.draft.isEmpty)
+    }
+
     func testOnlyClosedPagesCountAcrossDeltas() throws {
         var counter = PageCounter()
         let prefix = "~~~json\n" + #"{"setting":"pages ] }","other":{"pages":[{"title":"別","sections":[]}]},"pages":["#
@@ -79,7 +155,7 @@ final class GenerationTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: root) }
         let db = LocalStory(subject: "one", root: root)
         let state = try await db.load()
-        let draft = InterruptedGeneration(revision: state.revision, kind: .world, text: "北門の夜", detail: .deep)
+        let draft = InterruptedGeneration(revision: state.revision, kind: .world, text: "北門の夜", detail: .deep, eraMode: .named)
         try await db.remember(draft)
         let other = LocalStory(subject: "two", root: root)
         let absent = await other.interrupted(state)
@@ -88,6 +164,7 @@ final class GenerationTests: XCTestCase {
         let retry = await reopened.interrupted(state)
         XCTAssertEqual(retry?.text, "北門の夜")
         XCTAssertEqual(retry?.detail, .deep)
+        XCTAssertEqual(retry?.eraMode, .named)
         let second = await reopened.interrupted(state)
         XCTAssertNil(second)
         try await db.remember(draft)

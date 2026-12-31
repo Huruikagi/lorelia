@@ -21,6 +21,8 @@ final class Book: ObservableObject {
     @Published var proposal: World?
     @Published var pageProposal: WikiPage?
     @Published var draft = ""
+    @Published private(set) var outgoing: String?
+    @Published var eraMode: EraMode = .automatic
     var canGenerate: Bool { !busy && consent && !model.isEmpty }
     @Published var screen: Screen = .current
     @Published var panel: Panel?
@@ -29,6 +31,7 @@ final class Book: ObservableObject {
     @Published var question = ""
     @Published var buildingWorld = false
     @Published var pageCount = 0
+    @Published var worldUnits: Int64 = 0
     @Published var limitedTime = false
     private(set) var lifetime: GenerationLifetime?
     @Published var rewriting = false
@@ -48,7 +51,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
-        case library, saves, preferences, display, suggestions
+        case library, saves, preferences, display, suggestions, diagnostics
         var id: String { rawValue }
     }
     var creating: Bool { story?.world == nil || screen == .newWorld }
@@ -70,7 +73,28 @@ final class Book: ObservableObject {
         self.defaults = defaults
     }
 
+    private var traceKey: String? { local.map { "generation." + $0.accountKey } }
+    var lastTrace: GenerationTrace? {
+        guard let key = traceKey, let data = defaults.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(GenerationTrace.self, from: data)
+    }
+
+    // Only ordinary turns move the draft to a transient row. It remains the
+    // retry input until both messages have been committed by the local store.
+    func beginInput(_ kind: GenerationKind) {
+        guard kind == .turn, outgoing == nil else { return }
+        outgoing = draft
+        draft = ""
+    }
+
+    func endInput(committed: Bool) {
+        if let outgoing, !committed { draft = outgoing }
+        outgoing = nil
+        pending = ""
+    }
+
     private func clearInputs() {
+        eraMode = .automatic
         idea = ""
         request = ""
         draft = ""
@@ -90,24 +114,30 @@ final class Book: ObservableObject {
         error = ""
         stage = label
         pageCount = 0
+        worldUnits = 0
         generating = generation != nil
         buildingWorld = generation == .world
-        let lease = generation.map { _ in
-            GenerationLifetime(title: label) { [weak self] in self?.stop() }
+        let lease = generation.map { kind in
+            beginInput(kind)
+            let key = traceKey
+            return GenerationLifetime(title: label, detail: kind == .world ? detail : nil, onUpdate: { [defaults] trace in
+                if let key, let data = try? JSONEncoder().encode(trace) { defaults.set(data, forKey: key) }
+            }) { [weak self] in self?.stop() }
         }
         lifetime = lease
         job = Task {
             var success = false
+            var failure = "処理失敗"
             defer {
-                lease?.finish(success: success)
+                lease?.finish(success: success, result: success ? "完了" : failure)
                 lifetime = nil
                 limitedTime = false
                 pageCount = 0
+                worldUnits = 0
                 busy = false
                 generating = false
                 buildingWorld = false
                 rewriting = false
-                pending = ""
                 job = nil
             }
             do {
@@ -119,17 +149,22 @@ final class Book: ObservableObject {
                     switch generation {
                     case .world: text = idea
                     case .revision: text = request
-                    case .turn, .rewrite, .suggestions: text = draft
+                    case .turn: text = outgoing ?? draft
+                    case .rewrite, .suggestions: text = draft
                     case .opening, .page: text = ""
                     }
                     try await local.remember(InterruptedGeneration(revision: story.revision, kind: generation,
-                                                                 text: text, detail: detail))
+                                                                 text: text, detail: detail, eraMode: eraMode))
                 }
                 try Task.checkCancellation()
                 try await work()
                 success = true
                 stage = ""
             } catch {
+                if Task.isCancelled || error is CancellationError { failure = "中止" }
+                else if let network = error as? URLError { failure = "通信エラー（\(network.errorCode)）" }
+                else if let known = error as? Failure { failure = known.localizedDescription }
+                else if error is StoryError { failure = "記録・保存エラー" }
                 if lease?.expired == true {
                     self.error = "バックグラウンドでの生成が中断されました。画面を開いたまま、もう一度お試しください。"
                 }
@@ -154,7 +189,10 @@ final class Book: ObservableObject {
                 else if error is DecodingError { self.error = "応答の形式を確認できません。" }
                 else { self.error = "処理を完了できません。" }
             }
-            if generation != nil { await local?.forget() }
+            if generation != nil {
+                endInput(committed: false)
+                await local?.forget()
+            }
         }
     }
 
@@ -239,6 +277,7 @@ final class Book: ObservableObject {
                 if saved.world != nil { screen = .newWorld }
                 idea = input.text
                 detail = input.detail
+                eraMode = input.eraMode
             case .turn, .rewrite, .suggestions: draft = input.text
             case .revision:
                 if reading { screen = .settings }
