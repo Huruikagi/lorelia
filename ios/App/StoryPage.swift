@@ -9,6 +9,7 @@ struct StoryPage: View {
     @State private var history = false
     @State private var recap = false
     @State private var article: SceneArticle?
+    @State private var editingMob: MobPortrait?
     @AppStorage(DisplayKey.terms) private var terms = true
     @State private var links = TranscriptLinks()
     @AppStorage(DisplayKey.portraits) private var portraits = true
@@ -18,7 +19,9 @@ struct StoryPage: View {
         let current = links.revision == story.revision
         let linked = current && terms ? links.lines[index] : nil
         let cast = current ? links.casts[index] : nil
-        return Dialogue(text: linked ?? AttributedString(text), cast: cast ?? SceneCast(), player: player)
+        let editable = !player && !book.busy && index == story.messages.count - 1
+        return Dialogue(text: linked ?? AttributedString(text), cast: cast ?? SceneCast(), player: player,
+                        editMob: editable ? { editingMob = $0 } : nil)
     }
     @State private var visibleMessage: Int?
     @State private var didPosition = false
@@ -55,6 +58,16 @@ struct StoryPage: View {
             if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled { links = result }
         }
         .sheet(item: $article) { item in ArticleSheet(item: item) }
+        .sheet(item: $editingMob) { mob in
+            AvatarEditor(parts: mob.parts, mobName: mob.name) { parts in
+                guard parts != mob.parts, let local = book.local, var world = story.world else { return }
+                world.setMob(MobPortrait(name: mob.name, parts: parts))
+                let edited = world
+                book.run("アイコンを保存中") {
+                    book.updateStory(try await local.save(story, world: edited))
+                }
+            }
+        }
         .sheet(isPresented: $recap) {
             if let local = book.local { RecapSheet(book: book, local: local, story: story) }
         }

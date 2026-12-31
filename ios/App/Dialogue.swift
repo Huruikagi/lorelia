@@ -5,10 +5,16 @@ import SwiftUI
 struct SceneCast {
     var names: [String: [UInt32]] = [:]
     var player: [UInt32]?
+    var mobs: [String: MobPortrait] = [:]
 
     init() {}
 
-    init(_ world: World) {
+    init(_ world: World, mobs roster: [MobPortrait]? = nil) {
+        let reserved = Set(world.pages.map(\.title))
+        for mob in roster ?? world.mobs where !reserved.contains(mob.name) {
+            names[mob.name] = mob.parts
+            mobs[mob.name] = mob
+        }
         let people = world.people
         player = people.first { $0.id == world.player }?.portraitParts
         for (name, matches) in Dictionary(grouping: people, by: \.title) where matches.count == 1 {
@@ -17,19 +23,13 @@ struct SceneCast {
     }
 
     func speaker(_ line: String) -> [UInt32]? {
-        let text = line.trimmed
-        guard text.hasSuffix("」"), let quote = text.firstIndex(of: "「"),
-              quote != text.startIndex, text.filter({ $0 == "「" }).count == 1,
-              text.filter({ $0 == "」" }).count == 1 else { return nil }
-        let label = String(text[..<quote]).trimmed
-        if let face = names[label] { return face }
-        guard label.hasSuffix("：") || label.hasSuffix(":") else { return nil }
-        return names[String(label.dropLast()).trimmed]
+        speakerLabel(line: line).flatMap { names[$0] }
     }
 
     struct Block {
         let text: AttributedString
         let portrait: [UInt32]?
+        var mob: MobPortrait? = nil
     }
 
     func blocks(_ text: AttributedString) -> [Block] {
@@ -40,14 +40,14 @@ struct SceneCast {
         while line < chars.endIndex {
             let end = chars[line...].firstIndex(where: { $0.isNewline }) ?? chars.endIndex
             let next = end == chars.endIndex ? end : chars.index(after: end)
-            if let parts = speaker(String(chars[line..<end])) {
+            if let label = speakerLabel(line: String(chars[line..<end])), let parts = names[label] {
                 if start < line {
                     let prose = text[start..<chars.index(before: line)]
                     if !String(prose.characters).trimmed.isEmpty {
                         result.append(Block(text: AttributedString(prose), portrait: nil))
                     }
                 }
-                result.append(Block(text: AttributedString(text[line..<end]), portrait: parts))
+                result.append(Block(text: AttributedString(text[line..<end]), portrait: parts, mob: mobs[label]))
                 start = next
             }
             line = next
@@ -63,6 +63,7 @@ struct Dialogue: View {
     let text: AttributedString
     let cast: SceneCast
     var player = false
+    var editMob: ((MobPortrait) -> Void)? = nil
     @AppStorage(DisplayKey.portraits) private var portraits = true
 
     var body: some View {
@@ -79,7 +80,13 @@ struct Dialogue: View {
                 ForEach(blocks.indices, id: \.self) { i in
                     let block = blocks[i]
                     HStack(alignment: .top, spacing: 10) {
-                        if let face = block.portrait { Portrait(parts: face, size: 40) }
+                        if let mob = block.mob, let editMob {
+                            Button { editMob(mob) } label: {
+                                Portrait(parts: mob.parts, size: 40).contentShape(Circle())
+                            }.buttonStyle(.plain).accessibilityLabel("\(mob.name)のアイコンを編集")
+                        } else if let face = block.portrait {
+                            Portrait(parts: face, size: 40)
+                        }
                         StoryText(block.text).padding(.top, block.portrait == nil ? 0 : 6)
                     }
                 }

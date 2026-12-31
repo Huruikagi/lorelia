@@ -99,21 +99,29 @@ pub(crate) fn guide() -> String {
         }
         guide.push('\n');
     }
+    guide.push_str("魔物や脇役には配列の代わりに完成絵の名称を指定できます。例 \"avatar\":\"ゴブリン\"。候補は");
+    guide.push_str(&super::mob::names());
+    guide.push_str("。\n");
     guide
 }
 
 pub(crate) fn valid(parts: &[u32]) -> bool {
-    parts.len() == SLOTS.len()
-        && parts
-            .iter()
-            .zip(SLOTS)
-            .all(|(&part, (_, options))| (part as usize) < options.split_whitespace().count())
+    super::mob::valid(parts)
+        || parts.len() == SLOTS.len()
+            && parts
+                .iter()
+                .zip(SLOTS)
+                .all(|(&part, (_, options))| (part as usize) < options.split_whitespace().count())
 }
 
 // A missing or malformed cosmetic field must not cost a whole generation.
 pub(crate) fn deserialize<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Vec<u32>, D::Error> {
     use serde::Deserialize;
-    Ok(serde_json::from_value(serde_json::Value::deserialize(d)?)
+    let value = serde_json::Value::deserialize(d)?;
+    if let Some(name) = value.as_str() {
+        return Ok(super::mob::named(name).unwrap_or_default());
+    }
+    Ok(serde_json::from_value(value)
         .ok()
         .filter(|v: &Vec<u32>| valid(v))
         .unwrap_or_default())
@@ -134,6 +142,7 @@ static ART: LazyLock<HashMap<&str, &str>> = LazyLock::new(|| {
     include_str!("../art/portrait.svg.in")
         .split("<!-- ")
         .skip(1)
+        .chain(include_str!("../art/mobs.svg.in").split("<!-- ").skip(1))
         .map(|s| s.split_once(" -->").expect("portrait layer name"))
         .collect()
 });
@@ -152,11 +161,72 @@ fn portrait(parts: &[u32]) -> Option<String> {
     if !valid(parts) {
         return None;
     }
-    let [hair, eye, skin, bg] =
-        [6, 7, 8, 10].map(|i| PALETTES[if i == 10 { 3 } else { i - 6 }][parts[i] as usize]);
+    let mob = super::mob::design(parts);
+    let (hair, eye, skin, bg, gear) = match mob {
+        Some((_, [skin, gear, eye, bg, hair])) => (hair, eye, skin, bg, gear),
+        None => (
+            PALETTES[0][parts[6] as usize],
+            PALETTES[1][parts[7] as usize],
+            PALETTES[2][parts[8] as usize],
+            PALETTES[3][parts[10] as usize],
+            0,
+        ),
+    };
     let mut svg = format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" width="240" height="240" stroke-linecap="round" stroke-linejoin="round"><rect width="240" height="240" fill="#{bg:06x}"/>"##
+        r##"<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="240" height="240" stroke-linecap="round" stroke-linejoin="round"><rect width="240" height="240" fill="#{bg:06x}"/>"##
     );
+    if let Some((style, _)) = mob {
+        if let Some(base) = style.person {
+            let mut person = PRESETS[base];
+            person[3] = style.outfit;
+            person[4] = 1;
+            // Keep the hair silhouette below the hat or helmet.
+            if matches!(style.art, "witch" | "knight") {
+                svg.push_str(r##"<defs><clipPath id="brim"><path d="M0 91Q120 74 240 91V240H0Z"/></clipPath></defs><g clip-path="url(#brim)">"##);
+                draw_person(&mut svg, &person, true);
+                svg.push_str("</g>");
+            } else {
+                draw_person(&mut svg, &person, true);
+            }
+        }
+        if !style.art.is_empty() {
+            svg.push_str(ART.get(style.art)?);
+        }
+    } else {
+        draw_person(&mut svg, parts, false);
+    }
+    svg.push_str("</svg>");
+    let blush = blend(skin, 0xff514b, 45);
+    let base = if mob.is_some_and(|(s, _)| s.person.is_none()) {
+        skin
+    } else {
+        hair
+    };
+    for (key, color) in [
+        ("{gear}", gear),
+        ("{gearLow}", blend(gear, 0x281932, 38)),
+        ("{gearHi}", blend(gear, 0xfff2da, 46)),
+        ("{body}", skin),
+        ("{accent}", eye),
+        ("{hair}", hair),
+        ("{low}", blend(base, 0x321d46, 32)),
+        ("{dark}", blend(hair, 0x281932, 60)),
+        ("{hi}", blend(base, 0xfff5d8, 58)),
+        ("{eye}", eye),
+        ("{iris}", blend(eye, 0x382336, 55)),
+        ("{spark}", blend(eye, 0xffefa3, 66)),
+        ("{skin}", skin),
+        ("{shade}", blend(skin, 0xad3c36, 25)),
+        ("{blush}", blush),
+        ("{soft}", blend(blush, skin, 45)),
+        ("{glow}", blend(skin, 0xffe9ca, 65)),
+    ] {
+        svg = svg.replace(key, &format!("#{color:06x}"));
+    }
+    Some(svg)
+}
+
+fn draw_person(svg: &mut String, parts: &[u32], recolor: bool) {
     for (name, slot) in [
         ("back", 0),
         ("coat", 3),
@@ -172,28 +242,30 @@ fn portrait(parts: &[u32]) -> Option<String> {
     ] {
         let variant = if name == "neck" { 0 } else { parts[slot] };
         if let Some(layer) = ART.get(format!("{name}{variant}").as_str()) {
-            svg.push_str(layer);
+            if recolor && matches!(name, "coat" | "outfit") {
+                svg.push_str(&tint_clothes(layer));
+            } else {
+                svg.push_str(layer);
+            }
         }
     }
-    svg.push_str("</svg>");
-    let blush = blend(skin, 0xff514b, 45);
-    for (key, color) in [
-        ("{hair}", hair),
-        ("{low}", blend(hair, 0x321d46, 32)),
-        ("{dark}", blend(hair, 0x281932, 60)),
-        ("{hi}", blend(hair, 0xfff5d8, 58)),
-        ("{eye}", eye),
-        ("{iris}", blend(eye, 0x382336, 55)),
-        ("{spark}", blend(eye, 0xffefa3, 66)),
-        ("{skin}", skin),
-        ("{shade}", blend(skin, 0xad3c36, 25)),
-        ("{blush}", blush),
-        ("{soft}", blend(blush, skin, 45)),
-        ("{glow}", blend(skin, 0xffe9ca, 65)),
+}
+
+fn tint_clothes(layer: &str) -> String {
+    let mut out = layer.to_owned();
+    for (tone, colors) in [
+        (
+            "{gear}",
+            "9ba2bb 74873f e89728 a53837 226c71 849c47 f4ad38 bc4438",
+        ),
+        ("{gearHi}", "d8deed 60b5a7 c4cc69 b0bf5d ffdf78 f37843"),
+        ("{gearLow}", "134354 5c743c 792834"),
     ] {
-        svg = svg.replace(key, &format!("#{color:06x}"));
+        for color in colors.split_whitespace() {
+            out = out.replace(&format!("#{color}"), tone);
+        }
     }
-    Some(svg)
+    out
 }
 
 #[uniffi::export]

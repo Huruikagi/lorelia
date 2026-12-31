@@ -33,6 +33,8 @@ struct Changes {
     recap: String,
     entries: Vec<Entry>,
     rules: Vec<RuleChange>,
+    #[serde(default)]
+    mobs: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -82,7 +84,12 @@ fn update_section(
             let id = Uuid::new_v4().to_string();
             world.pages.push(WikiPage {
                 avatar: if category == super::PERSON {
-                    super::default_avatar(id.clone())
+                    world
+                        .mobs
+                        .iter()
+                        .find(|m| m.name == title)
+                        .map(|m| m.parts.clone())
+                        .unwrap_or_else(|| super::default_avatar(id.clone()))
                 } else {
                     vec![]
                 },
@@ -173,10 +180,20 @@ impl SceneRecord {
                 after.timeline.rules.push(rule);
             }
         }
+        after.cast_mobs(body, &changes.mobs);
         let mut seen = HashSet::new();
         for entry in changes.entries {
             update_section(&mut after, entry, &mut seen, complete)?;
         }
+        // A new wiki page already carries the chosen icon. Keep pre-existing
+        // assignments available if a page is removed or the turn is rewritten.
+        after.mobs.retain(|m| {
+            before.mobs.iter().any(|old| old.name == m.name)
+                || !after
+                    .pages
+                    .iter()
+                    .any(|page| page.title == m.name && page.category == super::PERSON)
+        });
         after.bind_links();
         after.validate().map_err(|_| StoryError::InvalidRecord)?;
         Ok((
@@ -194,6 +211,10 @@ impl SceneRecord {
     pub(crate) fn for_rewrite(&self, mut current: World) -> Result<World> {
         let before = &self.before;
         let after = &self.after;
+        // Remove only untouched first appearances from the discarded reply.
+        current
+            .mobs
+            .retain(|m| before.mobs.contains(m) || !after.mobs.contains(m));
         if current.timeline.at == after.timeline.at {
             current.timeline.at = before.timeline.at.clone();
         }

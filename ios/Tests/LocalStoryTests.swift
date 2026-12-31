@@ -87,7 +87,7 @@ final class LocalStoryTests: XCTestCase {
                 WikiSection(heading: "来歴", body: "一行目\n二行目", links: [])
             ])
         }
-        let world = World(title: "港", setting: "海辺", player: pages[0].id, pages: pages, situation: "入港", notes: "", timeline: .blank)
+        let world = World(title: "港", setting: "海辺", player: pages[0].id, pages: pages, situation: "入港", notes: "", timeline: .blank, mobs: [])
         let initial = try await db.load()
         let draft = try await db.apply(.create(world), to: initial)
         let start = try await db.prepare(draft)

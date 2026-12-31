@@ -277,3 +277,104 @@ fn rewrite_preserves_manual_decision_and_deleted_sections() {
     assert_eq!(world.pages[0].sections.len(), 1);
     assert!(world.pages[0].sections[0].body.is_empty());
 }
+
+fn roadside() -> String {
+    let record = json!({"at":"0042-03-31 18:30","summary":"門前","entries":[],"rules":[],
+        "mobs":{"ミナ":"スライム","ゴブリンA":"ゴブリン","ゴブリンB":"ゴブリン","旅の客":"魔女","未登場":"ドラゴン"}});
+    format!(
+        "ミナ「誰？」\nゴブリンA「俺だ」\nゴブリンB：「俺も」\nゴブリンC「ぼくも」\n旅の客「えっ」\n「……」\n【記録】\n{record}"
+    )
+}
+
+#[test]
+fn mobs_are_independent_local_and_stable() {
+    let (dir, db, state) = prepared();
+    let pending = db.prepare_opening(state.revision).unwrap();
+    assert!(pending.request().instructions.contains("mobs"));
+    let opened = db.commit_scene(pending, roadside()).unwrap();
+    let mut w = opened.world.unwrap();
+    assert_eq!(w.pages.len(), 1);
+    assert_eq!(w.mobs.len(), 4);
+    assert_eq!(w.mobs[0].parts, mob::named("ゴブリン").unwrap());
+    assert_eq!(w.mobs[1].parts, [0, 1, 7, 3, 9, 0]);
+    assert_eq!(w.mobs[2].parts, [0, 2, 4, 5, 10, 0]);
+    assert_eq!(w.mobs[3].parts, mob::named("魔女").unwrap());
+    assert!(!w.context().unwrap().contains("mobs"));
+    let original = w.clone();
+    let saved = db.checkpoint(opened.revision, "登場時".into()).unwrap();
+    let slot = db.checkpoints(saved.world_id.clone().unwrap()).unwrap()[0]
+        .id
+        .clone();
+    w.mobs[0].parts[1] = 3;
+    let edited = db.save_world(saved.revision, w.clone()).unwrap();
+    let reopened = StoryStore::open(dir.path().join("test.db").to_str().unwrap().into()).unwrap();
+    assert_eq!(reopened.snapshot().unwrap().world, Some(w.clone()));
+    let pending = reopened.prepare(edited.revision, "挨拶".into()).unwrap();
+    let result = reopened
+        .commit_scene(
+            pending,
+            roadside().replace("\"ゴブリンA\":\"ゴブリン\"", "\"ゴブリンA\":\"ドラゴン\""),
+        )
+        .unwrap();
+    assert_eq!(result.world.unwrap().mobs, w.mobs);
+    assert_eq!(
+        reopened
+            .record_at(result.revision.clone(), 1)
+            .unwrap()
+            .before
+            .mobs,
+        w.mobs
+    );
+    assert_eq!(
+        reopened
+            .restore(result.revision, slot)
+            .unwrap()
+            .world
+            .unwrap()
+            .mobs,
+        original.mobs
+    );
+}
+
+#[test]
+fn rewrite_drops_only_unedited_new_mobs() {
+    let (_dir, db, state) = prepared();
+    let opened = db
+        .commit_scene(db.prepare_opening(state.revision).unwrap(), roadside())
+        .unwrap();
+    let mut w = opened.world.unwrap();
+    w.mobs[0].parts[2] = 5;
+    let changed = db.save_world(opened.revision, w.clone()).unwrap();
+    let redone = db
+        .commit_scene(
+            db.rewrite(changed.revision).unwrap(),
+            next("0042-03-31 18:20"),
+        )
+        .unwrap();
+    assert_eq!(redone.world.unwrap().mobs, w.mobs[..1]);
+}
+
+#[test]
+fn mob_designs_render_and_reject_bad_indices() {
+    for s in mob_styles() {
+        let png = avatar_png(s.parts.clone(), 120).unwrap();
+        for i in 1..=if s.has_hair { 5 } else { 4 } {
+            let mut p = s.parts.clone();
+            p[i] = (p[i] + 1) % 20;
+            assert_ne!(png, avatar_png(p, 120).unwrap(), "{} {i}", s.name);
+        }
+    }
+    assert!(avatar_png(vec![99, 0, 0, 0, 0, 0], 120).is_none());
+    assert!(avatar_png(vec![0, 20, 0, 0, 0, 0], 120).is_none());
+    assert!(speaker_label("ゴブリン「行く」と答える。".into()).is_none());
+    assert!(speaker_label("「行く」".into()).is_none());
+    assert_eq!(
+        speaker_label(" ゴブリンA ：「行く」".into()).as_deref(),
+        Some("ゴブリンA")
+    );
+    let world=parse_world(r#"{"title":"森","player":"甲","setting":"森","situation":"昼",
+        "pages":[{"title":"甲","category":"人物","avatar":"ゴブリン","sections":[{"heading":"来歴","body":"森の民"}]},
+        {"title":"乙","category":"人物","avatar":"ゴブリン","sections":[{"heading":"来歴","body":"森の民"}]}]}"#.into()).unwrap();
+    assert_ne!(world.pages[0].avatar, world.pages[1].avatar);
+    assert_eq!(world.pages[1].avatar, [0, 1, 7, 3, 9, 0]);
+}

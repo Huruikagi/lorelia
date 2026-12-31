@@ -56,13 +56,31 @@ struct AvatarEditor: View {
     private static let slots = avatarSlots()
     private static let presets = avatarPresets()
     private static let order = [-1, 9, 0, 6, 1, 7, 8, 2, 5, 3, 4, 10]
+    private static let styles = mobStyles()
+    private static let palette = mobPalette()
+    private static let channels = ["絵柄", "肌・体", "服・装備", "目・飾り", "背景", "髪色"]
+    private let mobName: String?
     private let original: [UInt32]
     private let apply: ([UInt32]) -> Void
     @State private var parts: [UInt32]
     @State private var slot = -1
+    @State private var alternate: [UInt32]
+    private var isMob: Bool { parts.count == 6 }
+
+    private var tabs: [Int] {
+        if !isMob { return Self.order }
+        return Self.styles[Int(parts[0])].hasHair ? [-1, 1, 2, 3, 4, 5] : [-1, 1, 2, 3, 4]
+    }
+
+    private func label(_ index: Int) -> String {
+        if isMob && index < Self.channels.count { return Self.channels[max(index, 0)] }
+        return index < 0 ? "見本" : Self.slots[index].name
+    }
     @Environment(\.dismiss) private var dismiss
 
-    init(parts: [UInt32], apply: @escaping ([UInt32]) -> Void) {
+    init(parts: [UInt32], mobName: String? = nil, apply: @escaping ([UInt32]) -> Void) {
+        self.mobName = mobName
+        _alternate = State(initialValue: parts.count == 6 ? Self.presets[0] : Self.styles[0].parts)
         original = parts
         self.apply = apply
         _parts = State(initialValue: parts)
@@ -71,22 +89,39 @@ struct AvatarEditor: View {
     var body: some View {
         NavigationStack {
             VStack(spacing: 12) {
+                if mobName == nil {
+                    Picker("作り方", selection: Binding(get: { isMob }, set: { value in
+                        if value != isMob {
+                            let previous = parts
+                            parts = alternate
+                            alternate = previous
+                            slot = -1
+                        }
+                    })) {
+                        Text("パーツを組み合わせる").tag(false)
+                        Text("モブアイコン").tag(true)
+                    }.pickerStyle(.segmented).padding(.horizontal, 16)
+                }
                 HStack(spacing: 24) {
                     Portrait(parts: parts, size: 146)
                     VStack(spacing: 10) {
                         Portrait(parts: parts, size: 40)
                         Text("本編サイズ").font(.caption).foregroundStyle(.secondary)
-                        Button("元に戻す") { parts = original }
+                        Button("元に戻す") {
+                            if original.count != parts.count { alternate = parts }
+                            parts = original
+                            slot = -1
+                        }
                             .font(.footnote).disabled(parts == original)
                     }
                 }.padding(.top, 8)
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 6) {
-                        ForEach(Self.order, id: \.self) { index in
+                        ForEach(tabs, id: \.self) { index in
                             Button {
                                 slot = index
                             } label: {
-                                Text(index < 0 ? "見本" : Self.slots[index].name)
+                                Text(label(index))
                                     .font(.subheadline.bold()).padding(.horizontal, 14)
                                     .frame(minHeight: 44)
                                     .foregroundStyle(slot == index ? Color.onAccent : Color.primary)
@@ -95,25 +130,30 @@ struct AvatarEditor: View {
                             .accessibilityAddTraits(slot == index ? .isSelected : [])
                         }
                     }.padding(.horizontal, 16)
-                }
+                }.id(isMob)
                 ScrollView {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 82), spacing: 10)], spacing: 10) {
-                        if slot < 0 {
+                        if isMob && slot < 0 {
+                            ForEach(Self.styles.indices, id: \.self) { i in
+                                let style = Self.styles[i]
+                                choice(style.parts, label: style.name, color: nil)
+                            }
+                        } else if slot < 0 {
                             ForEach(Self.presets.indices, id: \.self) { i in
                                 choice(Self.presets[i], label: "見本 \(i + 1)", color: nil)
                             }
                         } else {
-                            let section = Self.slots[slot]
+                            let section = isMob ? Self.palette : Self.slots[slot]
                             ForEach(section.labels.indices, id: \.self) { i in
                                 choice(replacing(i), label: section.labels[i],
                                        color: section.colors.isEmpty ? nil : section.colors[i])
                             }
                         }
                     }.padding(.horizontal, 16).padding(.bottom, 16)
-                }.id(slot)
+                }.id(slot).id(isMob)
             }
             .background(Color.paper)
-            .navigationTitle("人物アイコン").navigationBarTitleDisplayMode(.inline)
+            .navigationTitle(mobName ?? "人物アイコン").navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("決定") { apply(parts); dismiss() } }
@@ -123,12 +163,13 @@ struct AvatarEditor: View {
 
     private func replacing(_ index: Int) -> [UInt32] {
         var result = parts
+        guard result.indices.contains(slot) else { return result }
         result[slot] = UInt32(index)
         return result
     }
 
     private func choice(_ value: [UInt32], label: String, color: UInt32?) -> some View {
-        let selected = value == parts
+        let selected = isMob && color == nil ? value.first == parts.first : value == parts
         return Button { parts = value } label: {
             VStack(spacing: 6) {
                 if let rgb = color {

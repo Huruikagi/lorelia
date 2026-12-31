@@ -363,7 +363,7 @@ extension String {
 }
 
 extension World {
-    static let blank = World(title: "", setting: "", player: "", pages: [], situation: "", notes: "", timeline: .blank)
+    static let blank = World(title: "", setting: "", player: "", pages: [], situation: "", notes: "", timeline: .blank, mobs: [])
     var complete: Bool { validWorld(world: self) }
     var people: [WikiPage] { pages.filter { $0.category == "人物" } }
     func page(_ id: String) -> WikiPage? { pages.first { $0.id == id } }

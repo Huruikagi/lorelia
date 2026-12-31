@@ -116,17 +116,16 @@ extension LocalStory {
     func termLinks(_ story: StorySnapshot, terms: Bool = true) async throws -> TranscriptLinks {
         var result = TranscriptLinks(revision: story.revision)
         let skipped = Int(story.turnCount) - story.messages.count / 2
-        if skipped == 0, let opening = story.opening {
-            let world = try archive(story, turn: 0).after
-            result.casts[-1] = SceneCast(world)
-            if terms { result.lines[-1] = TranscriptLinks.annotate(opening, pages: world.pages, turn: 0) }
-        }
-        for i in stride(from: 0, to: story.messages.count, by: 2) {
+        // The next turn's input freezes any edits made on the latest line.
+        var roster = story.world?.mobs
+        for i in stride(from: story.messages.count - 2, through: 0, by: -2) {
             await Task.yield()
             try Task.checkCancellation()
             let turn = UInt32(skipped + i / 2 + 1)
-            let world = try archive(story, turn: turn).after
-            let cast = SceneCast(world)
+            let frame = try archive(story, turn: turn)
+            let world = frame.after
+            let cast = SceneCast(world, mobs: roster)
+            roster = frame.before.mobs
             for j in i...(i+1) {
                 result.casts[j] = cast
                 if terms {
@@ -134,7 +133,19 @@ extension LocalStory {
                 }
             }
         }
+        if skipped == 0, let opening = story.opening {
+            let world = try archive(story, turn: 0).after
+            result.casts[-1] = SceneCast(world, mobs: roster)
+            if terms { result.lines[-1] = TranscriptLinks.annotate(opening, pages: world.pages, turn: 0) }
+        }
         return result
+    }
+
+    func sceneCast(_ story: StorySnapshot, turn: UInt32) throws -> SceneCast {
+        let world = try archive(story, turn: turn).after
+        var roster = story.world?.mobs
+        if turn < story.turnCount { roster = try archive(story, turn: turn + 1).before.mobs }
+        return SceneCast(world, mobs: roster)
     }
 }
 

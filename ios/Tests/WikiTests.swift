@@ -56,6 +56,55 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(UIImage(data: data)?.size.width, 120)
     }
 
+    private let goblins = "草むらが揺れ、三つの顔がのぞいた。\nゴブリンA「止まれ、ここは俺たちの森だぞ」\nゴブリンB「その袋、何が入ってるんだ？」\nゴブリンC「パンの匂いがする！」\n三匹は揃って鼻を動かした。"
+
+    private func mobScene() -> StoryStream {
+        StoryStream(text: """
+        \(goblins)
+        【記録】
+        {"at":"0042-03-31 18:30","summary":"森で出会った。","entries":[],"rules":[],"mobs":{"ゴブリンA":"ゴブリン","ゴブリンB":"ゴブリン","ゴブリンC":"ゴブリン"}}
+        """, completed: true)
+    }
+
+    func testMobRosterAndPreviousSceneColors() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let db = LocalStory(subject: "mob", root: root)
+        let empty = try await db.load()
+        let draft = try await db.save(empty, world: sample())
+        let pending = try await db.prepare(draft)
+        let first = try await db.finish(pending, stream: mobScene())
+        var world = try XCTUnwrap(first.world)
+        XCTAssertEqual(world.pages.count, 2)
+        XCTAssertEqual(Set(world.mobs.map(\.parts)).count, 3)
+        let originalB = world.mobs[1]
+        var a = world.mobs[0]
+        a.parts[1] = 3
+        world.setMob(a)
+        XCTAssertEqual(world.mobs[1], originalB)
+        let edited = try await db.save(first, world: world)
+        let turn = try await db.prepare(edited, text: "袋を開く")
+        let second = try await db.finish(turn, stream: mobScene())
+        var latest = try XCTUnwrap(second.world)
+        latest.mobs[0].parts[1] = 4
+        _ = try await db.save(second, world: latest)
+        let reopened = LocalStory(subject: "mob", root: root)
+        let state = try await reopened.load()
+        let links = try await reopened.termLinks(state, terms: false)
+        let history = try await reopened.sceneCast(state, turn: 0)
+        XCTAssertEqual(links.casts[-1]?.mobs[a.name], a)
+        XCTAssertEqual(history.mobs[a.name], a)
+        XCTAssertEqual(links.casts[1]?.mobs[a.name], latest.mobs[0])
+        let blocks = history.blocks(AttributedString(goblins))
+        XCTAssertEqual(blocks.compactMap(\.mob), world.mobs)
+        XCTAssertEqual(blocks.count, 5)
+        var person = latest.pages[0]
+        person.title = a.name
+        latest.replacePage(person)
+        XCTAssertNil(SceneCast(latest).mobs[a.name])
+        XCTAssertEqual(SceneCast(latest).speaker("ゴブリンA「どうも」"), person.portraitParts)
+    }
+
     func testLinkEditingAndReverseLookup() throws {
         var world = try sample()
         var hero = world.pages[0]
@@ -228,7 +277,21 @@ final class WikiTests: XCTestCase {
         var cast = SceneCast()
         cast.names = ["ミナ": avatarPresets()[0], "ルカ": avatarPresets()[1]]
         let lines = "西の空に、最後の光が残っていた。\nミナ「待って。門が閉まる前に、この手紙だけでも届けないと」\nルカ「僕も一緒に行くよ」\n二人は顔を見合わせた。\n「そこで何をしている？」"
+        let mobDB = LocalStory(subject: "mob-preview", root: root)
+        let mobEmpty = try await mobDB.load()
+        let mobSaved = try await mobDB.save(mobEmpty, world: sample())
+        let mobDraft = try await mobDB.prepare(mobSaved)
+        let mobState = try await mobDB.finish(mobDraft, stream: mobScene())
+        let mobWorld = try XCTUnwrap(mobState.world)
+        let mobBook = Book()
+        mobBook.display(mobState)
+        let mobDialogue = Dialogue(text: AttributedString(goblins), cast: SceneCast(mobWorld))
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper)
         let screens: [(String, AnyView)] = [
+            ("mobs", AnyView(AvatarEditor(parts: mobWorld.mobs[0].parts, mobName: "ゴブリンA") { _ in })),
+            ("mob-roster", AnyView(NavigationStack { MobRoster(book: mobBook) }.readingAppearance())),
+            ("goblins", AnyView(mobDialogue)),
+            ("goblins-dark", AnyView(mobDialogue.readingAppearance())),
             ("portrait", AnyView(AvatarEditor(parts: avatarPresets()[0]) { _ in })),
             ("dialogue", AnyView(Dialogue(text: AttributedString(lines), cast: cast).padding(20).background(Color.paper))),
             ("performance", AnyView(StoryPanel(book: book, panel: .performance))),
@@ -276,7 +339,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if ["portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {

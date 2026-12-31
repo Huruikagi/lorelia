@@ -127,6 +127,7 @@ impl World {
             || !valid(&self.situation, 4000)
             || self.notes.chars().count() > 4000
             || self.pages.len() > 256
+            || !super::mob::valid_roster(&self.mobs)
         {
             return Err(StoryError::InvalidWorld);
         }

@@ -154,6 +154,7 @@ fn world() -> World {
             .collect(),
         notes: String::new(),
         timeline: Timeline::default(),
+        mobs: vec![],
         situation: "日没の北門".into(),
     }
 }

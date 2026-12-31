@@ -151,9 +151,9 @@ struct SceneReader: View {
             failed = false
             do {
                 let page = try await local.history(story, through: turn)
-                let world = try? await local.archive(story, turn: turn).after
+                let speakers = try? await local.sceneCast(story, turn: turn)
                 try Task.checkCancellation()
-                cast = world.map { SceneCast($0) } ?? SceneCast()
+                cast = speakers ?? SceneCast()
                 scene = page.first
                 failed = scene?.turn != turn
             } catch { if !Task.isCancelled { failed = true } }

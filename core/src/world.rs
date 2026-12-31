@@ -16,6 +16,8 @@ pub struct World {
     pub situation: String,
     pub notes: String,
     pub timeline: Timeline,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub mobs: Vec<super::MobPortrait>,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -45,6 +47,7 @@ impl World {
     pub(crate) fn context(&self) -> Result<String> {
         // Portrait edits are cosmetic and should not steer subsequent prose.
         let mut view = self.clone();
+        view.mobs.clear();
         for page in &mut view.pages {
             page.avatar.clear();
         }
@@ -171,10 +174,16 @@ pub fn parse_world(text: String) -> Result<World> {
     let mut d: Draft = read_json(&text)?;
     let player = d.player.ok_or(StoryError::InvalidWorld)?;
     let mut role = None;
-    for page in &mut d.pages {
+    for i in 0..d.pages.len() {
+        let (prior, rest) = d.pages.split_at_mut(i);
+        let page = &mut rest[0];
         let matches =
             page.title.trim() == player.trim() || (!page.id.is_empty() && page.id == player);
         reconcile(page, None);
+        page.avatar = super::mob::distinguish(
+            std::mem::take(&mut page.avatar),
+            prior.iter().map(|p| &p.avatar),
+        );
         if matches && page.category == PERSON && role.replace(page.id.clone()).is_some() {
             return Err(StoryError::InvalidWorld);
         }
@@ -187,6 +196,7 @@ pub fn parse_world(text: String) -> Result<World> {
         pages: d.pages,
         notes: String::new(),
         timeline: d.timeline.unwrap_or_default(),
+        mobs: vec![],
     }
     .ready()
 }
@@ -226,6 +236,21 @@ pub fn parse_revision(text: String, mut current: World) -> Result<World> {
                 return Err(StoryError::InvalidWorld);
             }
             reconcile(&mut page, None);
+            if page.category == PERSON {
+                page.avatar = if let Some(mob) = current.mobs.iter().find(|m| m.name == page.title)
+                {
+                    mob.parts.clone()
+                } else {
+                    super::mob::distinguish(
+                        page.avatar,
+                        current
+                            .pages
+                            .iter()
+                            .map(|p| &p.avatar)
+                            .chain(current.mobs.iter().map(|m| &m.parts)),
+                    )
+                };
+            }
             current.pages.push(page);
         } else {
             if !seen.insert(page.id.clone()) {
@@ -300,7 +325,9 @@ pub(crate) fn scene(context: String) -> Generation {
             "日本語の対話型物語を演じます。最初の入力のJSONは確定した設定です。playerはユーザーが演じる人物ページのidです。あなたはほかの登場人物と情景を担当します。pagesは設定集、[[語句]]は同じ世界のページへの参照です。本文にはリンク記法やidを出しません。開幕はsituationから始めます。timeline.summaryは最新の状況、notesはユーザーのメモです。訂正と現在有効な規則を過去の描写より優先し、時間経過と各人物の知識を守ります。その後は直前の入力に反応し、重要な行動や決断を代行せず、その直前で止めてください。本文は毎回120〜250字程度、自然な台詞と地の文にします。選択肢・見出し・解説は不要です。\n",
         ) + "話者が判明している台詞は地の文から改行し、設定集の人物ページ名を正確に使い、ミナ「また明日」のように一人一行で書きます。名前は例です。正体不明・同名で曖昧な場合は名前を付けず、地の文で正体を明かしません。\n"
             + CLOCK_GUIDE
-            + RECORD_GUIDE,
+            + RECORD_GUIDE
+            + "一時的な脇役は人物ページを作らず、門番「止まれ」のように必ず役名で発言させ、記録の最上位に \"mobs\":{\"門番\":\"騎士\"} のように今回発言した脇役名と絵柄を対応させます。同種が複数ならゴブリンA・ゴブリンBのように区別し、再登場時も表記を維持。正体を隠すならフード。例は物語の指定ではありません。絵柄は次から選びます。"
+            + &super::mob::names(),
         input: vec![StoryMessage::user(context)],
     }
 }

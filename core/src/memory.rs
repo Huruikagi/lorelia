@@ -293,6 +293,7 @@ fn selected(world: &World, terms: &[String]) -> Result<World> {
         setting: world.setting.clone(),
         notes: world.notes.clone(),
         timeline: world.timeline.clone(),
+        mobs: vec![],
         pages: vec![],
     };
     let mut ranked = Vec::new();

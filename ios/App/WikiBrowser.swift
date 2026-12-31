@@ -160,6 +160,15 @@ struct WikiBrowser: View {
             Section {
                 Text(world.title).font(.title2.bold())
                 Label("あなたの役　" + world.role, systemImage: "person.fill").foregroundStyle(Color.pine)
+                if editable {
+                    NavigationLink {
+                        MobRoster(book: book)
+                    } label: {
+                        Label("モブアイコン", systemImage: "person.3")
+                        Spacer()
+                        Text("\(world.mobs.count)").foregroundStyle(.secondary)
+                    }
+                }
                 if !editable {
                     DisclosureGroup("舞台と最初の状況") {
                         Text(world.setting)
