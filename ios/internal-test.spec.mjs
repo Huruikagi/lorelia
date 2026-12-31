@@ -30,7 +30,9 @@ function fixture() {
     distribute(api, version, "1101", publish, async () => {}) };
 }
 
-test("checks without writing, adds only the requested build, and safely rechecks", async () => {
+test("checks without writing, adds only the requested build, and safely rechecks", async t => {
+  // Keep simulated success messages out of the real distribution log.
+  t.mock.method(console, "log", () => {});
   const f = fixture();
   await f.run(false);
   assert.equal(f.writes.length, 0);

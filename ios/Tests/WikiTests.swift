@@ -177,7 +177,9 @@ final class WikiTests: XCTestCase {
                 try await Task.sleep(for: .milliseconds(250))
                 XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")
             }
-            let rect = CGRect(x: view.bounds.midX - 187.5, y: view.bounds.midY - 333.5, width: 375, height: 667)
+            // SwiftUI centers this fixed-size fixture inside the safe area.
+            let area = view.safeAreaLayoutGuide.layoutFrame
+            let rect = CGRect(x: area.midX - 187.5, y: area.midY - 333.5, width: 375, height: 667)
             let image = UIGraphicsImageRenderer(size: rect.size).image { context in
                 context.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
                 view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
