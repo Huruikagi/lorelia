@@ -33,7 +33,7 @@ struct NightSky: View {
             }
             func p(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: x, y: y) }
             let distant = shape([p(0,95),p(55,70),p(120,104),p(174,78),p(228,106),p(302,72),p(360,91),p(360,148),p(0,148)])
-            context.fill(distant, with: .color(Color.pine.opacity(0.72)))
+            context.fill(distant, with: .color(Color.cover.opacity(0.72)))
             context.fill(shape([p(0,87),p(92,104),p(166,129),p(262,110),p(360,84),p(360,148),p(0,148)]), with: .color(ink.opacity(0.65)))
             context.fill(shape([p(0,108),p(99,94),p(204,136),p(282,129),p(360,93),p(360,148),p(0,148)]), with: .color(ink))
             for (x,y) in [(CGFloat(68),CGFloat(72)),(98,53),(124,79)] {

@@ -70,7 +70,7 @@ struct TimelineEditor: View {
             TextField("0001-03-31 18:00", text: text)
                 .monospacedDigit().keyboardType(.asciiCapable).autocorrectionDisabled()
             if !text.wrappedValue.isEmpty && !validTime(value: text.wrappedValue) {
-                Text("年4桁、月日と時分は各2桁で入力してください。").font(.caption).foregroundStyle(.red)
+                Text("年4桁、月日と時分は各2桁で入力してください。").font(.caption).foregroundStyle(Color.warningText)
             }
         }
     }
@@ -106,7 +106,7 @@ struct TimelineEditor: View {
                 }
                 if !draft.valid {
                     Text("日時と必須項目を確認してください。状況は4,000字、対象は80字、変更前後は各1,000字までです。")
-                        .font(.footnote).foregroundStyle(.red)
+                        .font(.footnote).foregroundStyle(Color.warningText)
                 }
             }
             .scrollDismissesKeyboard(.interactively)
@@ -125,7 +125,7 @@ struct TimelineEditor: View {
             .confirmationDialog("編集を破棄しますか？", isPresented: $discard, titleVisibility: .visible) {
                 Button("破棄する", role: .destructive) { dismiss() }
             }
-        }.interactiveDismissDisabled(draft != timeline).tint(.pine).preferredColorScheme(.light)
+        }.interactiveDismissDisabled(draft != timeline).readingAppearance()
     }
 }
 

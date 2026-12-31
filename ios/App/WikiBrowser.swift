@@ -100,13 +100,13 @@ struct WikiBrowser: View {
         .safeAreaInset(edge: .bottom) {
             if editable && (book.unsaved || !book.error.isEmpty) {
                 VStack(alignment: .leading, spacing: 6) {
-                    if !book.error.isEmpty { Text(book.error).font(.footnote).foregroundStyle(.red) }
+                    if !book.error.isEmpty { Text(book.error).font(.footnote).foregroundStyle(Color.warningText) }
                     if book.unsaved {
                         HStack {
                             Text(book.editor.complete ? "設定全体に未保存の変更があります" : "舞台設定に戻り、未入力の項目を確認してください。")
                                 .font(.caption)
                             Spacer()
-                            Button("端末に保存") { book.saveSettings() }.buttonStyle(.borderedProminent)
+                            Button("端末に保存") { book.saveSettings() }.buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
                                 .disabled(!book.editor.complete || book.busy)
                         }
                     }
@@ -130,7 +130,7 @@ struct WikiBrowser: View {
             }
         }
         .interactiveDismissDisabled(book.busy)
-        .tint(.pine).preferredColorScheme(.light)
+        .readingAppearance()
     }
 
     private var index: some View {

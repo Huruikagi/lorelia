@@ -8,6 +8,11 @@ struct StoryPage: View {
     @State private var confirmRewrite = false
     @State private var archive: SceneRecord?
     @State private var history = false
+    @State private var visibleMessage: Int?
+    @State private var didPosition = false
+    @State private var readingAnchor: Int?
+    @State private var originalType = StoryType()
+    @Environment(\.storyType) private var storyType
     private var skipped: Int { Int(story.turnCount) - story.messages.count / 2 }
 
     private var historyButton: some View {
@@ -25,11 +30,6 @@ struct StoryPage: View {
         } label: {
             Label("この場面の記録", systemImage: "book.closed").font(.caption)
         }.disabled(book.busy)
-    }
-
-    private func prose(_ text: String) -> some View {
-        Text(text).lineSpacing(8).textSelection(.enabled)
-            .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     var body: some View {
@@ -52,9 +52,9 @@ struct StoryPage: View {
                     Text(story.world?.title ?? "").font(.title.bold())
                     if skipped == 0 {
                         VStack(alignment: .leading, spacing: 8) {
-                            prose(opening)
+                            StoryText(opening)
                             settings(0)
-                        }
+                        }.id(-1)
                     } else {
                         Button("以前の場面を履歴で読み返す") { history = true }
                             .disabled(book.busy).font(.callout)
@@ -63,19 +63,17 @@ struct StoryPage: View {
                     ForEach(story.messages.indices, id: \.self) { i in
                         let line = story.messages[i]
                         if line.role == "user" {
-                            Text(line.content).font(.callout).padding(14)
-                                .background(Color.pine.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
-                                .frame(maxWidth: .infinity, alignment: .trailing)
+                            StoryText(line.content, player: true).id(i)
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
-                                prose(line.content)
+                                StoryText(line.content)
                                 settings(skipped + (i+1)/2)
-                            }
+                            }.id(i)
                         }
                     }
                     if !book.pending.isEmpty {
                         if book.rewriting { Label("再生成中", systemImage: "arrow.clockwise").font(.caption) }
-                        prose(book.pending)
+                        StoryText(book.pending)
                     }
                     if !book.metrics.isEmpty {
                         DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
@@ -88,10 +86,22 @@ struct StoryPage: View {
                         Spacer()
                         Text(turnLabel(story.turnCount))
                     }.font(.footnote).foregroundStyle(Color.pine).id("end")
-                }.padding(20)
+                }.scrollTargetLayout().padding(20)
             }
             .scrollDismissesKeyboard(.interactively)
-            .onAppear { if !story.messages.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
+            .scrollPosition(id: $visibleMessage, anchor: .top)
+            .onAppear {
+                if !didPosition && !story.messages.isEmpty { proxy.scrollTo("end", anchor: .bottom) }
+                didPosition = true
+            }
+            .onChange(of: book.panel) { old, current in
+                if current == .display {
+                    readingAnchor = visibleMessage
+                    originalType = storyType
+                } else if old == .display, originalType != storyType, let readingAnchor {
+                    proxy.scrollTo(readingAnchor, anchor: .top)
+                }
+            }
             .onChange(of: book.pending) { _, text in if !text.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
             .onChange(of: story.revision) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
         }
@@ -126,7 +136,7 @@ struct StoryPage: View {
                 }.accessibilityLabel("送信")
                     .disabled(!book.canGenerate || book.draft.trimmed.isEmpty || book.draft.count > 2000)
             }
-            if book.draft.count > 2000 { Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(.red) }
+            if book.draft.count > 2000 { Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(Color.warningText) }
         }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).disabled(book.busy)
     }
 }

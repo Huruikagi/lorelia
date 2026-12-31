@@ -24,14 +24,14 @@ struct LibraryView: View {
                         TextField("セーブ名（省略可）", text: $name).textFieldStyle(.roundedBorder)
                         Button("セーブ") {
                             book.changeLibrary(.save(name.trimmed.isEmpty ? fallback : name.trimmed))
-                        }.buttonStyle(.borderedProminent).disabled(name.count > 60)
+                        }.buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent).disabled(name.count > 60)
                     }
-                    if name.count > 60 { Text("60字以内で入力してください。").foregroundStyle(.red).font(.caption) }
+                    if name.count > 60 { Text("60字以内で入力してください。").foregroundStyle(Color.warningText).font(.caption) }
                     Text("保存した場面").font(.headline).padding(.top, 8)
                 } else {
                     Button { book.beginNewWorld() } label: {
                         Label("新しい世界を作る", systemImage: "plus").padding(.vertical, 6).frame(maxWidth: .infinity)
-                    }.buttonStyle(.borderedProminent)
+                    }.buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
                     Text("設定をコピーすると、本編を始める前の設定から別の物語を作れます。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
@@ -106,7 +106,7 @@ struct LibraryView: View {
                 }
             }.font(.subheadline.bold())
         }.padding(16)
-            .background(.white, in: RoundedRectangle(cornerRadius: 16))
+            .background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
             .overlay(RoundedRectangle(cornerRadius: 16).stroke(active ? Color.pine : Color.clear, lineWidth: 1.5))
     }
 }

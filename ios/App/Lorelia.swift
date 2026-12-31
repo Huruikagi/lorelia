@@ -48,7 +48,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
-        case library, saves, preferences, suggestions
+        case library, saves, preferences, display, suggestions
         var id: String { rawValue }
     }
     var creating: Bool { story?.world == nil || screen == .newWorld }

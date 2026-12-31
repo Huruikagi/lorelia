@@ -59,7 +59,7 @@ struct HistoryView: View {
                 }
                 await load(through: story.turnCount, search: query, append: false)
             }
-        }.tint(.pine).preferredColorScheme(.light)
+        }.readingAppearance()
     }
 
     private func load(through: UInt32, search: String, append: Bool) async {
@@ -117,10 +117,9 @@ private struct SceneReader: View {
             VStack(alignment: .leading, spacing: 22) {
                 if let scene, scene.turn == turn {
                     if !scene.prompt.isEmpty {
-                        Text(scene.prompt).font(.callout).padding(14)
-                            .background(Color.pine.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+                        StoryText(scene.prompt, player: true)
                     }
-                    Text(scene.reply).lineSpacing(8)
+                    StoryText(scene.reply)
                     DisclosureGroup("この場面の要約") {
                         Text(scene.recap).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }
@@ -133,7 +132,7 @@ private struct SceneReader: View {
                 } else if !failed {
                     ProgressView()
                 }
-                if failed { Text("記録を読み込めませんでした。").foregroundStyle(.red) }
+                if failed { Text("記録を読み込めませんでした。").foregroundStyle(Color.warningText) }
             }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(20)
         }
         .id(turn)

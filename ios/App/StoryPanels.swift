@@ -11,6 +11,7 @@ struct StoryPanel: View {
                 case .library: LibraryView(book: book, saves: false)
                 case .saves: LibraryView(book: book, saves: true)
                 case .preferences: PerformanceSettings(book: book)
+                case .display: DisplaySettings()
                 case .suggestions:
                     ScrollView {
                         VStack(alignment: .leading, spacing: 14) {
@@ -25,7 +26,7 @@ struct StoryPanel: View {
                                         Text(suggestion).multilineTextAlignment(.leading).foregroundStyle(.primary)
                                         Spacer()
                                         Image(systemName: "arrow.down.left")
-                                    }.padding().background(.white, in: RoundedRectangle(cornerRadius: 14))
+                                    }.padding().background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
                                 }
                             }
                         }.padding(20)
@@ -38,7 +39,7 @@ struct StoryPanel: View {
                     Button("閉じる") { book.panel = nil }
                 }
             }
-        }.tint(.pine).preferredColorScheme(.light)
+        }.readingAppearance()
     }
 }
 
@@ -66,7 +67,7 @@ private struct PerformanceSettings: View {
                 }.pickerStyle(.inline).labelsHidden()
             } header: { Text("行動が設定と食い違ったら？") }
               footer: { Text("この端末のすべての世界で、次の生成から適用されます。") }
-            if failed { Text("設定を保存できませんでした。").foregroundStyle(.red) }
+            if failed { Text("設定を保存できませんでした。").foregroundStyle(Color.warningText) }
         }
         .navigationTitle("演技の設定")
         .onAppear { acting = book.acting; conflict = book.mismatch }

@@ -29,7 +29,7 @@ struct WorldStudio: View {
         NightSky()
         Text("どんな世界で遊ぶ？").font(.title.bold())
         TextField("例　空に浮かぶ街で、最後の郵便配達人を演じたい", text: $book.idea, axis: .vertical)
-            .lineLimit(3...7).focused($typing).padding(14).background(.white, in: RoundedRectangle(cornerRadius: 14))
+            .lineLimit(3...7).focused($typing).padding(14).background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
         if book.idea.count > 2000 { lengthWarning }
         VStack(alignment: .leading, spacing: 12) {
             Text("一言のヒント").font(.subheadline.bold()).foregroundStyle(.secondary)
@@ -88,7 +88,7 @@ struct WorldStudio: View {
                 Label("あなたの役　" + book.editor.role, systemImage: "person.fill")
                     .font(.subheadline.bold())
             }.multilineTextAlignment(.leading).foregroundStyle(.white).padding(18)
-                .background(Color.pine, in: RoundedRectangle(cornerRadius: 18))
+                .background(Color.cover, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.plain)
             .sheet(isPresented: $wiki) { WikiBrowser(book: book) }
         if book.screen != .settings {
@@ -108,15 +108,15 @@ struct WorldStudio: View {
                 typing = false
                 editingTime = true
             }
-        }.padding(16).background(.white, in: RoundedRectangle(cornerRadius: 16))
+        }.padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
             .sheet(isPresented: $editingTime) { TimelineEditor(timeline: $book.editor.timeline) }
         if book.screen == .settings {
             Text("手書きメモ").font(.headline)
             TextField("現在地、同行者、まだ果たしていない約束など", text: $book.editor.notes, axis: .vertical)
                 .lineLimit(3...10).focused($typing).padding(12)
-                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
             Text("AIの自動更新では変更されません。保存すると次の応答に使われます。4,000字まで。")
-                .font(.footnote).foregroundStyle(book.editor.notes.unicodeScalars.count > 4000 ? Color.red : Color.secondary)
+                .font(.footnote).foregroundStyle(book.editor.notes.unicodeScalars.count > 4000 ? Color.warningText : Color.secondary)
         }
         if book.unsaved {
             Button("編集を端末に保存") { typing = false; book.saveSettings() }
@@ -129,7 +129,7 @@ struct WorldStudio: View {
         VStack(alignment: .leading, spacing: 10) {
             Text("AIと設定を練る").font(.headline)
             TextField("例　ふたりを昔の幼なじみにして", text: $book.request, axis: .vertical)
-                .lineLimit(2...5).focused($typing).padding(12).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .lineLimit(2...5).focused($typing).padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
             if book.request.count > 2000 { lengthWarning }
             Button("修正案をもらう") { typing = false; book.plan() }
                 .buttonStyle(.bordered)
@@ -149,7 +149,7 @@ struct WorldStudio: View {
     }
 
     private var lengthWarning: some View {
-        Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(.red)
+        Text("2,000字以内で入力してください。").font(.caption).foregroundStyle(Color.warningText)
     }
 
     private func field(_ label: String, _ text: Binding<String>, limit: Int = 2000) -> some View {
@@ -157,9 +157,9 @@ struct WorldStudio: View {
             Text(label).font(.subheadline.bold()).foregroundStyle(Color.pine)
             TextField(label, text: text, axis: .vertical)
                 .lineLimit(1...10).lineSpacing(5).focused($typing)
-                .padding(12).background(.white, in: RoundedRectangle(cornerRadius: 12))
+                .padding(12).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
             if text.wrappedValue.trimmed.isEmpty || text.wrappedValue.unicodeScalars.count > limit {
-                Text("1〜\(limit)字で入力してください。").font(.caption).foregroundStyle(.red)
+                Text("1〜\(limit)字で入力してください。").font(.caption).foregroundStyle(Color.warningText)
             }
         }
     }
@@ -167,7 +167,7 @@ struct WorldStudio: View {
     private func primary(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button { typing = false; action() } label: {
             Label(title, systemImage: icon).frame(maxWidth: .infinity).padding(.vertical, 8)
-        }.buttonStyle(.borderedProminent)
+        }.buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
     }
 }
 

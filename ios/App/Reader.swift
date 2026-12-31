@@ -1,10 +1,5 @@
 import SwiftUI
 
-extension Color {
-    static let pine = Color(red: 0.06, green: 0.32, blue: 0.31)
-    static let paper = Color(red: 0.975, green: 0.966, blue: 0.94)
-}
-
 struct Reader: View {
     @StateObject private var book = Book()
     @State private var selection = ""
@@ -17,7 +12,7 @@ struct Reader: View {
         VStack(spacing: 0) {
             header
             if !book.error.isEmpty {
-                Text(book.error).font(.footnote).foregroundStyle(.red)
+                Text(book.error).font(.footnote).foregroundStyle(Color.warningText)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 20).padding(.bottom, 8)
             }
             if book.reading, let story = book.story, let opening = story.opening {
@@ -33,7 +28,7 @@ struct Reader: View {
                             Button("物語を再読み込み") { book.run("保存を確認中") { try await book.resumeStory() } }
                         } else if !book.pending.isEmpty {
                             Text(book.editor.title).font(.title.bold())
-                            Text(book.pending).lineSpacing(8)
+                            StoryText(book.pending)
                         } else {
                             WorldStudio(book: book)
                         }
@@ -47,8 +42,7 @@ struct Reader: View {
             if book.busy { GenerationProgress(book: book) }
         }
         .background(Color.paper.ignoresSafeArea())
-        .preferredColorScheme(.light)
-        .tint(.pine)
+        .readingAppearance()
         .modifier(WorldNotificationRoute(book: book))
         .onAppear { book.load() }
         .alert("ChatGPTプランに接続しました", isPresented: $book.welcome) {
@@ -108,14 +102,25 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.8.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.9.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Button { book.panel = .display } label: {
+                    Image(systemName: "textformat.size").frame(width: 44, height: 44)
+                }.accessibilityLabel("表示設定").disabled(book.busy)
             }
         }.padding(.leading, 20).padding(.trailing, 12).frame(minHeight: 58)
     }
 
     private var options: some View {
         Menu {
+            Button("表示設定", systemImage: "textformat.size") { book.panel = .display }
             Button("演技の設定", systemImage: "theatermasks") { book.panel = .preferences }
+            if !book.choices.isEmpty {
+                Menu("モデル", systemImage: "cpu") {
+                    Picker("モデル", selection: $book.model) {
+                        ForEach(book.choices, id: \.slug) { Text($0.display_name ?? $0.slug).tag($0.slug) }
+                    }.pickerStyle(.inline)
+                }
+            }
             Link("利用状況と上限を確認", destination: URL(string:"https://chatgpt.com/settings/usage")!)
             if book.consent { Button("送信の同意を取り消す") { book.consent = false } }
             Button("切断", systemImage: "rectangle.portrait.and.arrow.right") { disconnect = true }
@@ -153,7 +158,7 @@ struct Reader: View {
         }
         Button { book.connect(book.vault.accounts.first { $0.client == selection }) }
         label: { Text("Continue with ChatGPT").frame(maxWidth: .infinity).padding(.vertical, 8) }
-            .buttonStyle(.borderedProminent).tint(.black)
+            .buttonStyle(.borderedProminent).tint(Color.primary).foregroundStyle(Color.paper)
         Text("認証情報はこのiPhoneのキーチェーンに、設定と物語は端末内に保存します。生成にはChatGPTプランの利用枠を使います。")
             .font(.footnote).foregroundStyle(.secondary)
     }
@@ -166,10 +171,6 @@ struct GenerationControls: View {
         HStack {
             if book.choices.isEmpty {
                 Button("モデルを再取得") { book.run("モデル取得") { try await book.catalog() } }
-            } else {
-                Picker("モデル", selection: $book.model) {
-                    ForEach(book.choices, id: \.slug) { Text($0.display_name ?? $0.slug).tag($0.slug) }
-                }.labelsHidden()
             }
             Spacer()
             Text("ChatGPTプラン").foregroundStyle(.secondary)

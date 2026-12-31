@@ -39,7 +39,7 @@ struct WikiEditor: View {
                     preview(suggestion)
                 } else { form.disabled(book.busy) }
                 if !book.error.isEmpty {
-                    Text(book.error).font(.footnote).foregroundStyle(.red).padding(10)
+                    Text(book.error).font(.footnote).foregroundStyle(Color.warningText).padding(10)
                 }
                 if book.busy { GenerationProgress(book: book) }
             }
@@ -62,7 +62,7 @@ struct WikiEditor: View {
         }
         .interactiveDismissDisabled(changed || book.busy)
         .onDisappear { book.pageProposal = nil }
-        .tint(.pine)
+        .readingAppearance()
     }
 
     private var form: some View {
@@ -126,7 +126,7 @@ struct WikiEditor: View {
                     fields = suggestion.sections.map { SectionDraft(value: $0) }
                     request = ""
                     book.pageProposal = nil
-                }.buttonStyle(.borderedProminent)
+                }.buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
                 Button("採用せず編集に戻る") { book.pageProposal = nil }
             }.padding(20)
         }
@@ -173,7 +173,7 @@ private struct SectionEditor: View {
         TextField("見出し", text: $section.heading).font(.headline).foregroundStyle(Color.pine)
         TextField("本文（任意）", text: $section.body, axis: .vertical).lineLimit(2...12).lineSpacing(5)
         if section.heading.unicodeScalars.count > 80 || section.body.unicodeScalars.count > 8000 {
-            Text("見出しは80字、本文は8,000字までです。").font(.footnote).foregroundStyle(.red)
+            Text("見出しは80字、本文は8,000字までです。").font(.footnote).foregroundStyle(Color.warningText)
         }
         ForEach(wikiLabels(body: section.body), id: \.self) { value in
             HStack {
@@ -192,7 +192,7 @@ private struct SectionEditor: View {
         .sheet(isPresented: $choosing) {
             LinkPicker(pages: pages, initial: label, retarget: retarget) { text, target in
                 section.connect(label: text, to: target)
-            }
+            }.readingAppearance()
         }
     }
 

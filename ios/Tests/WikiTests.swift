@@ -130,10 +130,26 @@ final class WikiTests: XCTestCase {
             RuleChange(topic: "北門の通行", previous: "日没になると閉門", next: "常時開放", decided: "0042-03-30 12:00", starts: "0042-04-01 00:00")
         ])
         book.editor = world
+        book.consent = true
+        book.choices = [Model(slug: "preview", display_name: "プレビュー", visibility: "list")]
+        book.model = "preview"
+        book.draft = "門のすき間から外をうかがう。"
+        let opening = try XCTUnwrap(story.opening)
+        let settings = StoryPanel(book: book, panel: .display)
+        let transcript = StoryPage(book: book, story: story, opening: opening)
+            .background(Color.paper).readingAppearance()
+        let suite = "display-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
         let screens: [(String, AnyView)] = [
+            ("settings", AnyView(settings)),
+            ("settings-dark", AnyView(settings)),
+            ("reading", AnyView(transcript)),
+            ("reading-dark", AnyView(transcript)),
+            ("index-dark", AnyView(WikiBrowser(book: book))),
             ("progress", AnyView(GenerationProgress(book: book).tint(.pine).background(Color.paper))),
             ("history", AnyView(HistoryView(book: book, local: local, story: story))),
             ("index", AnyView(WikiBrowser(book: book))),
@@ -143,16 +159,24 @@ final class WikiTests: XCTestCase {
             ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))
         ]
         for (name, screen) in screens {
+            let dark = name.hasSuffix("-dark")
+            defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
+            defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
+            defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
             book.buildingWorld = name == "progress"
             book.generating = book.buildingWorld
             book.pageCount = book.buildingWorld ? 3 : 0
-            let host = UIHostingController(rootView: screen.frame(width: 375, height: 667))
+            let host = UIHostingController(rootView: screen.defaultAppStorage(defaults).frame(width: 375, height: 667))
             window.rootViewController = host
             window.isHidden = false
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
             if name == "history" { try await Task.sleep(for: .milliseconds(400)) }
+            if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
+                try await Task.sleep(for: .milliseconds(250))
+                XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")
+            }
             let rect = CGRect(x: view.bounds.midX - 187.5, y: view.bounds.midY - 333.5, width: 375, height: 667)
             let image = UIGraphicsImageRenderer(size: rect.size).image { context in
                 context.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
