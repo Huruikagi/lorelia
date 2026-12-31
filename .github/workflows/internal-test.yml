@@ -1,0 +1,43 @@
+name: Check or distribute an internal TestFlight build
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Lorelia version (e.g. 0.9.0)
+        type: string
+        required: true
+      build:
+        description: Exact uploaded build number
+        type: string
+        required: true
+      distribute:
+        description: Add to Lorelia Internal (one tester)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+concurrency:
+  group: lorelia-testflight
+  cancel-in-progress: false
+
+jobs:
+  internal:
+    if: github.ref == 'refs/heads/main' && github.repository == 'Huruikagi/lorelia'
+    runs-on: ubuntu-latest
+    environment: ios-signing
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - run: node --test ios/internal-test.spec.mjs
+      - name: Check and optionally distribute one internal build
+        run: node ios/internal-test.mjs
+        env:
+          VERSION: ${{ inputs.version }}
+          BUILD_NUMBER: ${{ inputs.build }}
+          DISTRIBUTE: ${{ inputs.distribute }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          APPLE_API_KEY_CONTENT: ${{ secrets.APPLE_API_KEY_CONTENT }}

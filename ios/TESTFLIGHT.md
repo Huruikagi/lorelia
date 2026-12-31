@@ -31,6 +31,12 @@ macOSの割り当てに失敗した場合、手動実行時に `intel` をオン
 
 各実行でビルド番号を更新。署名済みアプリや秘密情報はActionsの公開成果物に残さない。アップロード中に通信エラーがあった場合は、再送の前にApple側の処理状態を確認する。
 
+### 処理済みのビルドを本人向けに配布する
+
+「Check or distribute an internal TestFlight build」をmainで手動実行し、アプリのバージョンと署名時のビルド番号を指定する。初期状態では確認のみ。Apple側の処理が済んだら、同じ値で「Add to Lorelia Internal」をオンにして実行する。既存のApp Store Connectキーだけを使い、配布証明書やプロファイルは読み込まない。
+
+Loreliaの有効な内部専用iOSビルドと、手動配布・テスター1名の内部グループ「Lorelia Internal」を照合し、未追加の場合だけ[グループにビルドを追加する](https://developer.apple.com/documentation/appstoreconnectapi/post-v1-betagroups-_id_-relationships-builds)。グループのビルド一覧への反映とテスト中の状態を確認する。テスターの招待や輸出申告は行わない。エラー時は同じ番号で確認のみを実行し、必要ならApp Store Connectの管理画面で確認する。
+
 ## 表示設定とモデル選択を実機で確かめる（0.9.0）
 
 - 0.5.0からの更新で過去の物語と手動セーブは初期化される。残したい文章は更新前に控える。再起動後もアカウントが接続されていることを確かめる。
