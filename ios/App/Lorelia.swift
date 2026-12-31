@@ -18,6 +18,7 @@ final class Book: ObservableObject {
     @Published var editor = World.blank
     @Published var request = ""
     @Published var proposal: World?
+    @Published var pageProposal: WikiPage?
     @Published var draft = ""
     var canGenerate: Bool { !busy && consent && !model.isEmpty }
     @Published var screen: Screen = .current
@@ -95,7 +96,7 @@ final class Book: ObservableObject {
                     switch storage {
                     case .InvalidSuggestions: self.error = "候補を読み取れませんでした。下書きはそのままです。"
                     case .WrongStage: self.error = "この操作は今の場面では使えません。"
-                    case .InvalidWorld: self.error = "設定を読み取れません。5項目をすべて入力し、題名は60字以内、ほかは各2,000字以内にしてください。"
+                    case .InvalidWorld: self.error = "設定を読み取れません。題名、舞台、あなたの役、最初の状況と各ページの入力を確認してください。"
                     case .Conflict: self.error = "物語が更新されました。アプリを開き直してください。"
                     case .Unsupported: self.error = "この保存形式に対応していません。アプリを更新してください。"
                     case .Limit: self.error = "この試作の往復上限に達しました。"
@@ -233,10 +234,22 @@ extension String {
 }
 
 extension World {
-    static let blank = World(title: "", setting: "", player: "", cast: "", situation: "")
-    var complete: Bool {
-        title.unicodeScalars.count <= 60 && [title, setting, player, cast, situation].allSatisfy {
-            !$0.trimmed.isEmpty && $0.unicodeScalars.count <= 2000
+    static let blank = World(title: "", setting: "", player: "", pages: [], situation: "", notes: "")
+    var complete: Bool { validWorld(world: self) }
+    var people: [WikiPage] { pages.filter { $0.category == "人物" } }
+    func page(_ id: String) -> WikiPage? { pages.first { $0.id == id } }
+    var role: String { page(player)?.title ?? "未選択" }
+
+    mutating func replacePage(_ page: WikiPage) {
+        if let index = pages.firstIndex(where: { $0.id == page.id }) {
+            pages[index] = page
+        } else { pages.append(page) }
+        self = bindWiki(world: self)
+    }
+
+    func referring(to id: String) -> [WikiPage] {
+        pages.filter { page in
+            page.sections.contains { section in section.links.contains { $0.target == id } }
         }
     }
 }

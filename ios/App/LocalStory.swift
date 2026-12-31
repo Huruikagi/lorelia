@@ -30,6 +30,10 @@ actor LocalStory {
         try database().snapshot()
     }
 
+    func archive(_ state: StorySnapshot, turn: UInt32) throws -> World {
+        try database().worldAt(revision: state.revision, turn: turn)
+    }
+
     func save(_ state: StorySnapshot, world: World) throws -> StorySnapshot {
         try Task.checkCancellation()
         return try database().saveWorld(revision: state.revision, world: world)

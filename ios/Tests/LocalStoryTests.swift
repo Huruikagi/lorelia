@@ -12,11 +12,11 @@ final class LocalStoryTests: XCTestCase {
         XCTAssertTrue(payload.input[0].content.contains("灯台守"))
         XCTAssertFalse(payload.store)
         XCTAssertThrowsError(try parseWorld(text: "{}"))
-        var world = try parseWorld(text: #"{"title":"夜の灯台","setting":"離島","player":"灯台守","cast":"船長","situation":"嵐の夜"}"#)
+        var world = try parseWorld(text: #"{"title":"夜の灯台","setting":"離島","player":"灯台守","pages":[{"category":"人物","title":"灯台守","sections":[{"heading":"来歴","body":"島の出身"}]},{"category":"人物","title":"船長","sections":[{"heading":"口調","body":"寡黙"}]}],"situation":"嵐の夜"}"#)
         XCTAssertTrue(world.complete)
         let draft = try await first.save(emptyStory, world: world)
         XCTAssertNil(draft.opening)
-        world.cast = "郵便屋"
+        world.pages[1].title = "郵便屋"
         let edited = try await first.save(draft, world: world)
         let opening = try await first.prepare(edited)
         let initial = opening.request()
@@ -72,7 +72,12 @@ final class LocalStoryTests: XCTestCase {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
         let db = LocalStory(subject: "demo", root: root)
-        let world = World(title: "港", setting: "海辺", player: "船長", cast: "水夫\n行商人", situation: "入港")
+        let pages = ["船長", "水夫", "行商人"].map {
+            WikiPage(id: UUID().uuidString, title: $0, category: "人物", sections: [
+                WikiSection(heading: "来歴", body: "一行目\n二行目", links: [])
+            ])
+        }
+        let world = World(title: "港", setting: "海辺", player: pages[0].id, pages: pages, situation: "入港", notes: "")
         let initial = try await db.load()
         let draft = try await db.apply(.create(world), to: initial)
         let start = try await db.prepare(draft)
@@ -83,6 +88,8 @@ final class LocalStoryTests: XCTestCase {
         let save = try XCTUnwrap(saves.first)
         let play = try await db.prepare(saved, text: "出発する")
         let played = try await db.finish(play, stream: StoryStream(text: "出港した。", completed: true))
+        let archived = try await db.archive(played, turn: 1)
+        XCTAssertEqual(archived, world)
         let retry = try await db.prepare(played, rewrite: true)
         let request = directScene(request: retry.request(), acting: .playerOnly, mismatch: .ask)
         XCTAssertEqual(request.input.last?.content, "出発する")
@@ -94,9 +101,10 @@ final class LocalStoryTests: XCTestCase {
         let copy = try await db.apply(.select(id, copy: true), to: changed)
         XCTAssertNil(copy.opening)
         var editor = try XCTUnwrap(copy.world)
-        editor.exchangeRole(at: 1)
-        XCTAssertEqual(editor.player, "行商人")
-        XCTAssertEqual(editor.cast, "水夫\n船長")
+        editor.player = pages[2].id
+        XCTAssertEqual(editor.role, "行商人")
+        XCTAssertEqual(editor.people.count, 3)
+        XCTAssertEqual(editor.page(pages[0].id)?.title, "船長")
         let edited = try await db.save(copy, world: editor)
         let list = try await db.list(savesFor: nil)
         XCTAssertEqual(list.count, 2)

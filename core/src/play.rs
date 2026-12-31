@@ -127,19 +127,20 @@ impl StoryStore {
             match &pending.operation {
                 Operation::Opening => {
                     tx.execute(
-                        "UPDATE books SET opening=?1 WHERE id=?2",
+                        "UPDATE books SET opening=?1,opening_world=world WHERE id=?2",
                         params![reply, book],
                     )?;
                 }
                 Operation::Append(prompt) => {
                     tx.execute(
-                        "INSERT INTO turns VALUES(?1,?2,?3,?4)",
+                        "INSERT INTO turns SELECT id,?2,?3,?4,world FROM books WHERE id=?1",
                         params![book, count + 1, prompt, reply],
                     )?;
                 }
                 Operation::Rewrite => {
                     if tx.execute(
-                        "UPDATE turns SET reply=?1 WHERE book=?2 AND ordinal=?3",
+                        "UPDATE turns SET reply=?1,context=(SELECT world FROM books WHERE id=?2)
+                         WHERE book=?2 AND ordinal=?3",
                         params![reply, book, count],
                     )? != 1
                     {

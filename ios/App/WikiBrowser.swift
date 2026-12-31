@@ -1,0 +1,271 @@
+import SwiftUI
+
+extension WikiPage {
+    var excerpt: String {
+        let body = sections.first { !$0.body.trimmed.isEmpty }?.body ?? ""
+        return body.replacingOccurrences(of: "[[", with: "").replacingOccurrences(of: "]]", with: "")
+    }
+
+    static func symbol(_ category: String) -> String {
+        switch category {
+        case "人物": return "person.2"
+        case "場所": return "map"
+        case "国家": return "flag"
+        case "組織": return "building.columns"
+        case "道具": return "shippingbox"
+        case "魔法": return "sparkles"
+        case "歴史・文化": return "scroll"
+        default: return "bookmark"
+        }
+    }
+}
+
+struct PageSummary: View {
+    let page: WikiPage
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(page.title).font(.headline)
+            ForEach(page.sections.indices, id: \.self) { i in
+                let section = page.sections[i]
+                Text(section.heading).font(.subheadline.bold()).foregroundStyle(Color.pine)
+                Text(section.body.isEmpty ? "未記入" : section.body).lineSpacing(5)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 8)
+    }
+}
+
+private struct PageDraft: Identifiable {
+    let page: WikiPage
+    var id: String { page.id }
+}
+
+struct WikiBrowser: View {
+    @ObservedObject var book: Book
+    var archive: World? = nil
+    @Environment(\.dismiss) private var dismiss
+    @State private var path = [String]()
+    @State private var edit: PageDraft?
+    @State private var remove: WikiPage?
+    @State private var search = ""
+    private var world: World { archive ?? book.editor }
+    private var editable: Bool { archive == nil }
+    private var matches: [WikiPage] {
+        let q = search.trimmed
+        if q.isEmpty { return world.pages }
+        return world.pages.filter { page in
+            [page.category, page.title].contains { $0.localizedStandardContains(q) } ||
+            page.sections.contains { $0.heading.localizedStandardContains(q) || $0.body.localizedStandardContains(q) }
+        }
+    }
+
+    var body: some View {
+        NavigationStack(path: $path) {
+            index
+                .navigationTitle(editable ? "設定集" : "生成時の設定集")
+                .searchable(text: $search, prompt: "ページ名・種類・本文を検索")
+                .toolbar {
+                    ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
+                    if editable {
+                        ToolbarItem(placement: .primaryAction) { newPage }
+                    }
+                }
+                .navigationDestination(for: String.self) { id in
+                    if let page = world.page(id) {
+                        WikiArticle(world: world, page: page) { path.append($0) }
+                            .toolbar {
+                                if editable {
+                                    ToolbarItemGroup(placement: .primaryAction) {
+                                        Button("編集") { edit = PageDraft(page: page) }
+                                        Menu {
+                                            if page.category == "人物" && book.screen != .settings && page.id != world.player {
+                                                Button("この役を演じる", systemImage: "person.crop.circle") {
+                                                    book.editor.player = page.id
+                                                }
+                                            }
+                                            Button("ページを削除", systemImage: "trash", role: .destructive) {
+                                                remove = page
+                                            }.disabled(page.id == world.player)
+                                        } label: { Image(systemName: "ellipsis.circle") }
+                                    }
+                                }
+                            }
+                    }
+                }
+        }
+        .safeAreaInset(edge: .bottom) {
+            if editable && (book.unsaved || !book.error.isEmpty) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !book.error.isEmpty { Text(book.error).font(.footnote).foregroundStyle(.red) }
+                    if book.unsaved {
+                        HStack {
+                            Text(book.editor.complete ? "設定全体に未保存の変更があります" : "舞台設定に戻り、未入力の項目を確認してください。")
+                                .font(.caption)
+                            Spacer()
+                            Button("端末に保存") { book.saveSettings() }.buttonStyle(.borderedProminent)
+                                .disabled(!book.editor.complete || book.busy)
+                        }
+                    }
+                }.padding().background(.regularMaterial)
+            }
+        }
+        .disabled(book.busy)
+        .sheet(item: $edit) { draft in
+            WikiEditor(book: book, page: draft.page) { page in
+                let isNew = world.page(page.id) == nil
+                book.editor.replacePage(page)
+                if isNew { path.append(page.id) }
+            }
+        }
+        .confirmationDialog("「\(remove?.title ?? "")」を削除しますか？ 本文中のリンクは参照先のない状態で残ります。",
+                            isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
+                            titleVisibility: .visible, presenting: remove) { page in
+            Button("削除", role: .destructive) {
+                path.removeAll { $0 == page.id }
+                book.editor.pages.removeAll { $0.id == page.id }
+            }
+        }
+        .interactiveDismissDisabled(book.busy)
+        .tint(.pine).preferredColorScheme(.light)
+    }
+
+    private var index: some View {
+        let groups = Dictionary(grouping: matches, by: \.category)
+        let categories = groups.keys.sorted { a, b in
+            if a == "人物" || b == "人物" { return a == "人物" && b != "人物" }
+            return a.localizedStandardCompare(b) == .orderedAscending
+        }
+        return List {
+            Section {
+                Text(world.title).font(.title2.bold())
+                Label("あなたの役　" + world.role, systemImage: "person.fill").foregroundStyle(Color.pine)
+                if !editable {
+                    DisclosureGroup("舞台と最初の状況") {
+                        Text(world.setting)
+                        Text(world.situation)
+                    }
+                    if !world.notes.isEmpty { Text(world.notes) }
+                }
+            }
+            if categories.isEmpty { Text("一致するページはありません。").foregroundStyle(.secondary) }
+            ForEach(categories, id: \.self) { category in
+                Section {
+                    ForEach(groups[category] ?? [], id: \.id) { page in
+                        NavigationLink(value: page.id) {
+                            VStack(alignment: .leading, spacing: 6) {
+                                HStack {
+                                    Text(page.title).font(.headline)
+                                    if page.id == world.player {
+                                        Text("あなた").font(.caption.bold()).foregroundStyle(Color.pine)
+                                    }
+                                }
+                                if !page.excerpt.isEmpty {
+                                    Text(page.excerpt).lineLimit(2).font(.subheadline).foregroundStyle(.secondary)
+                                }
+                            }.padding(.vertical, 5)
+                        }
+                    }
+                } header: {
+                    Label("\(category)　\(groups[category]?.count ?? 0)", systemImage: WikiPage.symbol(category))
+                        .font(.subheadline.bold()).foregroundStyle(Color.pine)
+                }
+            }
+        }.scrollContentBackground(.hidden).background(Color.paper)
+    }
+
+    private var newPage: some View {
+        Menu {
+            ForEach(wikiTemplates(), id: \.category) { template in
+                Button(template.category, systemImage: WikiPage.symbol(template.category)) {
+                    create(template.category, headings: template.headings)
+                }
+            }
+            Divider()
+            Button("自由なページ", systemImage: "square.and.pencil") { create("", headings: ["概要"]) }
+        } label: { Image(systemName: "plus") }
+            .accessibilityLabel("ページを追加").disabled(world.pages.count >= 256)
+    }
+
+    private func create(_ category: String, headings: [String]) {
+        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category,
+            sections: headings.map { WikiSection(heading: $0, body: "", links: []) }))
+    }
+}
+
+private struct WikiArticle: View {
+    let world: World
+    let page: WikiPage
+    let visit: (String) -> Void
+
+    var body: some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 24) {
+                    HStack {
+                        Label(page.category, systemImage: WikiPage.symbol(page.category))
+                        if world.player == page.id { Text("あなたの役") }
+                        Spacer()
+                        Menu("目次", systemImage: "list.bullet") {
+                            ForEach(page.sections.indices, id: \.self) { i in
+                                Button(page.sections[i].heading) { withAnimation { proxy.scrollTo(i, anchor: .top) } }
+                            }
+                        }
+                    }.font(.subheadline.bold()).foregroundStyle(Color.pine)
+                    Text(page.title).font(.largeTitle.bold())
+                    ForEach(page.sections.indices, id: \.self) { i in
+                        let section = page.sections[i]
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(section.heading).font(.headline).foregroundStyle(Color.pine)
+                            if section.body.trimmed.isEmpty {
+                                Text("未記入").foregroundStyle(.secondary)
+                            } else {
+                                Text(render(section)).lineSpacing(7).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }.id(i)
+                    }
+                    let sources = world.referring(to: page.id)
+                    if !sources.isEmpty {
+                        Divider()
+                        Text("このページへのリンク").font(.headline)
+                        ForEach(sources, id: \.id) { source in
+                            Button { visit(source.id) } label: {
+                                Label(source.title + "　·　" + source.category, systemImage: "arrow.turn.up.left")
+                            }
+                        }
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(22)
+            }
+        }
+        .background(Color.paper)
+        .navigationTitle("設定集").navigationBarTitleDisplayMode(.inline)
+        .environment(\.openURL, OpenURLAction { url in
+            guard url.scheme == "lorelia", let target = world.page(url.lastPathComponent) else { return .discarded }
+            visit(target.id)
+            return .handled
+        })
+    }
+
+    private func render(_ section: WikiSection) -> AttributedString {
+        var result = AttributedString()
+        let parts = section.body.components(separatedBy: "[[")
+        result += AttributedString(parts[0])
+        for part in parts.dropFirst() {
+            guard let end = part.range(of: "]]"),
+                  let link = section.links.first(where: { $0.label == String(part[..<end.lowerBound]) }) else {
+                result += AttributedString("[[" + part)
+                continue
+            }
+            var label = AttributedString(link.label)
+            if world.page(link.target) != nil {
+                label.link = URL(string: "lorelia://page/" + link.target)
+                label.underlineStyle = .single
+            } else {
+                label += AttributedString("（参照先なし）")
+                label.foregroundColor = Color.secondary
+            }
+            result += label
+            result += AttributedString(String(part[end.upperBound...]))
+        }
+        return result
+    }
+}

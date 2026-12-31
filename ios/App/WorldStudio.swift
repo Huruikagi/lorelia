@@ -3,6 +3,7 @@ import SwiftUI
 struct WorldStudio: View {
     @ObservedObject var book: Book
     @FocusState private var typing: Bool
+    @State private var wiki = false
     private let seeds = [
         ("moon.stars", "北門の夜", "私は北門の見習い番兵。今月は日没に閉門し、来月から常時開放。月末の日没直後、親しい行商人が今だけ開けてくれと頼みに来る。"),
         ("tram", "夜空を渡る列車", "星を結ぶ夜行列車で働く新人車掌。今夜、時刻表にない駅から、私宛の古い切符を持った客が乗ってくる。"),
@@ -12,7 +13,7 @@ struct WorldStudio: View {
     @ViewBuilder var body: some View {
         if let proposal = book.proposal {
             Text("AIからの修正案").font(.title.bold())
-            Text("採用すると編集中の設定がこの内容に置き換わります。").font(.callout).foregroundStyle(.secondary)
+            Text("採用すると、表示中の設定集を保存します。ページ名をタップして内容を確認できます。").font(.callout).foregroundStyle(.secondary)
             WorldSummary(world: proposal)
             primary("この案を採用して保存", icon: "checkmark") { book.saveSettings() }
             Button("採用せず編集に戻る") { book.proposal = nil }.frame(maxWidth: .infinity)
@@ -60,9 +61,9 @@ struct WorldStudio: View {
 
     private var detailHint: String {
         switch book.detail {
-        case .quick: return "舞台と少人数の登場人物を短くまとめ、すぐ遊べる設定に。"
-        case .rich: return "街の習慣や人物の背景、関係性を掘り下げます。"
-        case .deep: return "歴史、勢力、人物の因縁まで。生成時間と利用量が増えることがあります。"
+        case .quick: return "2〜3ページを目安に、少人数と舞台を短くまとめます。"
+        case .rich: return "4〜7ページを目安に、街の習慣や人物の背景、関係性を掘り下げます。"
+        case .deep: return "8〜12ページを目安に、歴史、勢力、人物の因縁まで。生成時間と利用量が増えることがあります。"
         }
     }
 
@@ -71,24 +72,42 @@ struct WorldStudio: View {
         Text(book.screen == .settings ? "ここでは物語は進みません。保存した設定が、次の応答から反映されます。" : "ここではまだ物語は進みません。登場人物と役を入れ替えてから始めることもできます。")
             .font(.callout).foregroundStyle(.secondary)
         field("題名", $book.editor.title, limit: 60)
-        field("舞台とルール", $book.editor.setting)
-        field("あなたの役", $book.editor.player)
-        if book.screen != .settings {
-            Menu {
-                ForEach(book.editor.people.indices, id: \.self) { index in
-                    Button(String(book.editor.people[index].prefix(38))) {
-                        typing = false
-                        book.editor.exchangeRole(at: index)
-                    }
+        Button { typing = false; wiki = true } label: {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Label("設定集を開く", systemImage: "books.vertical").font(.headline)
+                    Spacer()
+                    Text("\(book.editor.pages.count)ページ").font(.subheadline)
+                    Image(systemName: "chevron.right")
                 }
-            } label: {
-                Label("登場人物と役を入れ替える", systemImage: "arrow.left.arrow.right")
-            }.disabled(book.editor.people.isEmpty || book.editor.player.trimmed.isEmpty)
-            Text("登場人物欄の1行を「あなたの役」と交換します。必要に応じて関係や最初の状況も直してください。")
+                Text(book.editor.pages.prefix(5).map(\.title).joined(separator: "  ·  "))
+                    .lineLimit(2).foregroundStyle(.white.opacity(0.85)).font(.callout)
+                Divider().overlay(.white.opacity(0.35))
+                Label("あなたの役　" + book.editor.role, systemImage: "person.fill")
+                    .font(.subheadline.bold())
+            }.multilineTextAlignment(.leading).foregroundStyle(.white).padding(18)
+                .background(Color.pine, in: RoundedRectangle(cornerRadius: 18))
+        }.buttonStyle(.plain)
+            .sheet(isPresented: $wiki) { WikiBrowser(book: book) }
+        if book.screen != .settings {
+            Picker("あなたの役", selection: $book.editor.player) {
+                ForEach(book.editor.people, id: \.id) { page in
+                    Text(page.title).tag(page.id)
+                }
+            }.pickerStyle(.menu).disabled(book.editor.people.count < 2)
+            Text("役を変えるときは、最初の状況や関係も確認してください。")
                 .font(.footnote).foregroundStyle(.secondary)
         }
-        field("登場人物", $book.editor.cast)
-        field("最初の状況", $book.editor.situation)
+        field("舞台とルール", $book.editor.setting, limit: 8000)
+        field("最初の状況", $book.editor.situation, limit: 4000)
+        if book.screen == .settings {
+            Text("今の状況").font(.headline)
+            TextField("現在地、同行者、まだ果たしていない約束など", text: $book.editor.notes, axis: .vertical)
+                .lineLimit(3...10).focused($typing).padding(12)
+                .background(.white, in: RoundedRectangle(cornerRadius: 12))
+            Text("任意の手書きメモです。保存すると次の応答に使われます。4,000字まで。")
+                .font(.footnote).foregroundStyle(book.editor.notes.unicodeScalars.count > 4000 ? Color.red : Color.secondary)
+        }
         if book.unsaved {
             Button("編集を端末に保存") { typing = false; book.saveSettings() }
                 .buttonStyle(.bordered).disabled(!book.editor.complete)
@@ -148,10 +167,15 @@ struct WorldSummary: View {
         VStack(alignment: .leading, spacing: 18) {
             Text(world.title).font(.title2.bold())
             section("舞台とルール", world.setting)
-            section("あなたの役", world.player)
-            section("登場人物", world.cast)
+            section("あなたの役", world.role)
             section("最初の状況", world.situation)
-        }.frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
+            if !world.notes.isEmpty { section("今の状況", world.notes) }
+            ForEach(world.pages, id: \.id) { page in
+                DisclosureGroup(page.category + "　" + page.title) {
+                    PageSummary(page: page)
+                }
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func section(_ name: String, _ text: String) -> some View {
@@ -159,18 +183,5 @@ struct WorldSummary: View {
             Text(name).font(.subheadline.bold()).foregroundStyle(Color.pine)
             Text(text).lineSpacing(5)
         }
-    }
-}
-
-extension World {
-    var people: [String] {
-        cast.components(separatedBy: .newlines).map(\.trimmed).filter { !$0.isEmpty }
-    }
-
-    mutating func exchangeRole(at index: Int) {
-        var others = people
-        guard others.indices.contains(index) else { return }
-        swap(&player, &others[index])
-        cast = others.joined(separator: "\n")
     }
 }

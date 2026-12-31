@@ -107,7 +107,7 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.4.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.5.0").font(.caption.monospaced()).foregroundStyle(.secondary)
             }
         }.padding(.leading, 20).padding(.trailing, 12).frame(minHeight: 58)
     }

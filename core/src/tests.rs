@@ -135,8 +135,21 @@ fn world() -> World {
     World {
         title: "北門の夜".into(),
         setting: "日没で閉門".into(),
-        player: "見習い".into(),
-        cast: "親しい行商人".into(),
+        player: "hero".into(),
+        pages: [("hero", "見習い"), ("guest", "親しい行商人")]
+            .into_iter()
+            .map(|(id, title)| WikiPage {
+                id: id.into(),
+                title: title.into(),
+                category: PERSON.into(),
+                sections: vec![WikiSection {
+                    heading: "来歴".into(),
+                    body: String::new(),
+                    links: vec![],
+                }],
+            })
+            .collect(),
+        notes: String::new(),
         situation: "日没の北門".into(),
     }
 }
@@ -178,7 +191,7 @@ fn world_generation_and_revision_do_not_enter_play_history() {
     ));
     let late = db.prepare_opening(draft.revision.clone()).unwrap();
     let mut changed = parsed.clone();
-    changed.cast = "薬師".into();
+    changed.pages[1].title = "薬師".into();
     let edited = db.save_world(draft.revision, changed).unwrap();
     assert_eq!(
         db.commit(late, "遅れた冒頭".into()),
@@ -306,7 +319,7 @@ fn worlds_and_copies_are_isolated_even_on_return() {
         .save_world(
             first.revision,
             World {
-                cast: "後からの登場人物".into(),
+                notes: "後からの登場人物".into(),
                 ..world()
             },
         )
@@ -316,7 +329,7 @@ fn worlds_and_copies_are_isolated_even_on_return() {
     assert!(copy.messages.is_empty() && copy.opening.is_none());
     assert_ne!(copy.world_id, Some(id.clone()));
     let mut swapped = world();
-    std::mem::swap(&mut swapped.player, &mut swapped.cast);
+    swapped.player = "guest".into();
     let staged = db.save_world(copy.revision, swapped.clone()).unwrap();
     let new = db
         .new_book(
@@ -343,7 +356,7 @@ fn worlds_and_copies_are_isolated_even_on_return() {
     assert!(
         opening.input[0]
             .content
-            .contains(r#""player":"親しい行商人""#)
+            .contains("あなたの役（player）＝親しい行商人")
     );
     assert!(!opening.input[0].content.contains("後から"));
 }
@@ -363,7 +376,7 @@ fn load_rolls_back_edits_and_secrets_but_keeps_manual_saves() {
         .save_world(
             after.revision,
             World {
-                cast: "仲間".into(),
+                notes: "仲間".into(),
                 ..world()
             },
         )
@@ -452,4 +465,147 @@ fn suggestions_are_read_only_and_instructions_are_scoped() {
     let quick = plan_world("夜".into(), None, Detail::Quick).unwrap();
     let deep = plan_world("夜".into(), None, Detail::Deep).unwrap();
     assert_ne!(quick.instructions, deep.instructions);
+}
+
+fn sample_wiki() -> World {
+    parse_world(r#"{"title":"北門","setting":"王都","player":"ミナ","situation":"夕方",
+    "pages":[{"title":"ミナ","category":"人物","sections":[{"heading":"来歴","body":"[[北門]]で働いた。\n\n- [[北門]]を守った。\n- [[不明]]"}]},
+    {"title":"北門","category":"場所","sections":[{"heading":"人物","body":"[[ミナ]]"}]}]}"#.into()).unwrap()
+}
+
+#[test]
+fn wiki_namesakes_renames_and_missing_targets() {
+    let mut w = sample_wiki();
+    let gate = w.pages[1].id.clone();
+    let links = &w.pages[0].sections[0].links;
+    assert_eq!(links.len(), 2);
+    assert_eq!(links[0].target, gate);
+    assert!(links[1].target.is_empty());
+    assert_eq!(w.pages[1].sections[0].links[0].target, w.player);
+    let mut namesake = w.pages[1].clone();
+    namesake.id = "other".into();
+    w.pages.push(namesake);
+    let mut unbound = w.clone();
+    unbound.pages[0].sections[0].links.clear();
+    assert!(
+        bind_wiki(unbound).pages[0].sections[0].links[0]
+            .target
+            .is_empty()
+    );
+    w.pages[1].title = "北大門".into();
+    w = bind_wiki(w);
+    assert_eq!(w.pages[0].sections[0].links[0].target, gate);
+    w.pages.remove(1);
+    w = bind_wiki(w);
+    assert_eq!(w.pages[0].sections[0].links[0].target, gate);
+    assert!(w.pages[0].sections[0].body.contains("\n\n- [[北門]]"));
+    w.pages[0].sections[0].body = "北門".into();
+    assert!(bind_wiki(w).pages[0].sections[0].links.is_empty());
+}
+
+#[test]
+fn page_proposals_cannot_replace_other_pages_or_assign_ids() {
+    let w = sample_wiki();
+    let old = &w.pages[0];
+    let draft = r#"{"id":"forged","title":"ミナ・オルド","category":"場所","sections":[{"heading":"来歴","body":"[[北門]]の見習い","links":[{"label":"北門","target":"forged"}]}]}"#;
+    let page = parse_page(draft.into(), w.clone(), old.id.clone()).unwrap();
+    assert_eq!(page.id, old.id);
+    assert_eq!(page.category, PERSON);
+    assert_eq!(page.sections[0].links[0].target, w.pages[1].id);
+    assert!(parse_revision(format!(r#"{{"pages":[{draft}]}}"#), w.clone()).is_err());
+    let edit = parse_revision(r#"{"setting":"港町"}"#.into(), w.clone()).unwrap();
+    assert_eq!(edit.pages, w.pages);
+    assert_eq!(edit.player, w.player);
+    assert_eq!(edit.setting, "港町");
+    assert_eq!(old.title, "ミナ");
+    assert!(
+        plan_page(w.clone(), old.id.clone(), "来歴を詳しく".into())
+            .unwrap()
+            .input[0]
+            .content
+            .contains("北門")
+    );
+}
+
+#[test]
+fn wiki_copy_reload_and_history_keep_their_own_context() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let original = sample_wiki();
+    let first = db
+        .new_book(db.snapshot().unwrap().revision, original.clone())
+        .unwrap();
+    let id = first.world_id.unwrap();
+    let opening = db.prepare_opening(first.revision).unwrap();
+    let start = db.commit(opening, "日没".into()).unwrap();
+    let mut edited = original.clone();
+    edited.notes = "王都で再会の約束".into();
+    edited.pages[1].title = "北大門".into();
+    let state = db.save_world(start.revision, edited.clone()).unwrap();
+    let turn = db.prepare(state.revision, "走る".into()).unwrap();
+    assert!(turn.request().input[0].content.contains("再会の約束"));
+    let played = db.commit(turn, "間に合った".into()).unwrap();
+    let save = db.checkpoint(played.revision, "再会".into()).unwrap();
+    let slot = db.checkpoints(id.clone()).unwrap().remove(0);
+    let copy = db.select_book(save.revision, id.clone(), true).unwrap();
+    assert_eq!(copy.world, Some(original.clone()));
+    assert!(db.world_at(copy.revision.clone(), 0).is_err());
+    let back = db.select_book(copy.revision, id, false).unwrap();
+    let change = db.save_world(back.revision, world()).unwrap();
+    let rewrite = db.rewrite(change.revision).unwrap();
+    let next = db.commit(rewrite, "別の結末".into()).unwrap();
+    assert_eq!(db.world_at(next.revision.clone(), 1).unwrap(), world());
+    let loaded = db.restore(next.revision, slot.id).unwrap();
+    assert_eq!(loaded.world, Some(edited.clone()));
+    let reopened = open(&dir);
+    assert_eq!(
+        reopened.world_at(loaded.revision.clone(), 0).unwrap(),
+        original
+    );
+    assert_eq!(
+        reopened.world_at(loaded.revision.clone(), 1).unwrap(),
+        edited
+    );
+    assert!(reopened.world_at(loaded.revision, 2).is_err());
+}
+
+#[test]
+fn wiki_rejects_invalid_roles_and_duplicate_ids() {
+    let mut w = sample_wiki();
+    w.player = w.pages[1].id.clone();
+    assert!(!valid_world(w));
+    let mut w = sample_wiki();
+    w.pages[1].id = w.pages[0].id.clone();
+    assert!(!valid_world(w));
+    let mut w = sample_wiki();
+    w.pages[0].sections[0].body = "役".repeat(3000);
+    assert!(valid_world(w));
+    assert!(
+        wiki_templates()
+            .iter()
+            .any(|t| t.category == PERSON && t.headings.contains(&"容姿".to_string()))
+    );
+}
+
+#[test]
+fn version_three_library_resets_once() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let book = db
+        .new_book(db.snapshot().unwrap().revision, world())
+        .unwrap();
+    let opening = db.prepare_opening(book.revision).unwrap();
+    let start = db.commit(opening, "冒頭".into()).unwrap();
+    db.checkpoint(start.revision, "旧版".into()).unwrap();
+    db.lock()
+        .unwrap()
+        .execute_batch("PRAGMA user_version=3")
+        .unwrap();
+    drop(db);
+    let db = open(&dir);
+    assert!(db.books().unwrap().is_empty());
+    let draft = db
+        .new_book(db.snapshot().unwrap().revision, sample_wiki())
+        .unwrap();
+    assert_eq!(open(&dir).snapshot().unwrap(), draft);
 }

@@ -4,10 +4,12 @@ use serde::{Deserialize, Serialize};
 uniffi::setup_scaffolding!();
 mod play;
 mod storage;
+mod wiki;
 mod world;
 pub use play::*;
 pub use storage::*;
-pub use world::{Detail, Generation, World, parse_world, plan_world};
+pub use wiki::*;
+pub use world::*;
 
 const TURN_LIMIT: u32 = 10;
 

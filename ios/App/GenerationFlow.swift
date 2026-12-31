@@ -26,13 +26,32 @@ extension Book {
             let plan = try planWorld(idea: text, current: revising ? self.editor : nil, detail: self.detail)
             let result = try await self.generate(plan, showText: false)
             let world: World
-            do { world = try parseWorld(text: result.text) }
+            do {
+                world = revising ? try parseRevision(text: result.text, current: self.editor)
+                                 : try parseWorld(text: result.text)
+            }
             catch { throw Failure("AIの応答から設定を読み取れませんでした。入力はそのままです。もう一度試してください。") }
             if revising {
                 self.proposal = world
             } else {
                 self.display(try await local.apply(.create(world), to: story))
             }
+        }
+    }
+
+    func revisePage(_ page: WikiPage, instruction: String) {
+        guard canGenerate, !reading, !creating, !instruction.trimmed.isEmpty else { return }
+        var world = editor
+        world.replacePage(page)
+        guard world.complete else { return }
+        let draft = world
+        pageProposal = nil
+        generating = true
+        run("ページの修正案を考えています") {
+            let plan = try planPage(world: draft, id: page.id, idea: instruction)
+            let result = try await self.generate(plan, showText: false)
+            do { self.pageProposal = try parsePage(text: result.text, world: draft, id: page.id) }
+            catch { throw Failure("修正案を読み取れませんでした。編集中のページはそのままです。") }
         }
     }
 

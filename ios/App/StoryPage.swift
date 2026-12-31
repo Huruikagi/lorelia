@@ -6,6 +6,18 @@ struct StoryPage: View {
     let opening: String
     @FocusState private var typing: Bool
     @State private var confirmRewrite = false
+    @State private var archive: World?
+
+    private func settings(_ turn: Int) -> some View {
+        Button {
+            guard let local = book.local else { return }
+            book.run("設定集を読み込み中") {
+                archive = try await local.archive(story, turn: UInt32(turn))
+            }
+        } label: {
+            Label("生成時の設定", systemImage: "book.closed").font(.caption)
+        }.disabled(book.busy)
+    }
 
     private func prose(_ text: String) -> some View {
         Text(text).lineSpacing(8).textSelection(.enabled)
@@ -17,6 +29,9 @@ struct StoryPage: View {
             transcript
             composer
         }
+        .sheet(isPresented: Binding(get: { archive != nil }, set: { if !$0 { archive = nil } })) {
+            if let archive { WikiBrowser(book: book, archive: archive) }
+        }
     }
 
     private var transcript: some View {
@@ -24,14 +39,22 @@ struct StoryPage: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 22) {
                     Text(story.world?.title ?? "").font(.title.bold())
-                    prose(opening)
+                    VStack(alignment: .leading, spacing: 8) {
+                        prose(opening)
+                        settings(0)
+                    }
                     ForEach(story.messages.indices, id: \.self) { i in
                         let line = story.messages[i]
                         if line.role == "user" {
                             Text(line.content).font(.callout).padding(14)
                                 .background(Color.pine.opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
                                 .frame(maxWidth: .infinity, alignment: .trailing)
-                        } else { prose(line.content) }
+                        } else {
+                            VStack(alignment: .leading, spacing: 8) {
+                                prose(line.content)
+                                settings((i+1)/2)
+                            }
+                        }
                     }
                     if !book.pending.isEmpty {
                         if book.rewriting { Label("再生成中", systemImage: "arrow.clockwise").font(.caption) }

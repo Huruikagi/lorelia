@@ -1,13 +1,17 @@
-use super::{Result, StoryError, StoryMessage};
+use super::{PERSON, Result, StoryError, StoryMessage, WikiPage, wiki_templates};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
+use uuid::Uuid;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
 pub struct World {
     pub title: String,
     pub setting: String,
+    // The player is a page ID scoped to this world.
     pub player: String,
-    pub cast: String,
+    pub pages: Vec<WikiPage>,
     pub situation: String,
+    pub notes: String,
 }
 
 #[derive(Clone, Debug, uniffi::Record)]
@@ -17,24 +21,29 @@ pub struct Generation {
 }
 
 impl World {
-    pub(crate) fn validate(&self) -> Result<()> {
-        for (field, max) in [
-            (&self.title, 60),
-            (&self.setting, 2000),
-            (&self.player, 2000),
-            (&self.cast, 2000),
-            (&self.situation, 2000),
-        ] {
-            if field.trim().is_empty() || field.chars().count() > max {
-                return Err(StoryError::InvalidWorld);
-            }
-        }
-        Ok(())
-    }
-
     pub(crate) fn encode(&self) -> Result<String> {
         self.validate()?;
         serde_json::to_string(self).map_err(|_| StoryError::InvalidWorld)
+    }
+
+    pub(crate) fn decode(data: String) -> Result<Self> {
+        let world: World = serde_json::from_str(&data).map_err(|_| StoryError::Storage)?;
+        world.validate().map_err(|_| StoryError::Storage)?;
+        Ok(world)
+    }
+
+    fn ready(mut self) -> Result<Self> {
+        self.validate()?;
+        self.bind_links();
+        Ok(self)
+    }
+
+    fn context(&self) -> Result<String> {
+        Ok(format!(
+            "あなたの役（player）＝{}\n{}",
+            self.player_name()?,
+            self.encode()?
+        ))
     }
 }
 
@@ -45,49 +54,175 @@ pub enum Detail {
     Deep,
 }
 
+fn guide() -> String {
+    let templates = wiki_templates()
+        .into_iter()
+        .map(|t| format!("{}（{}）", t.category, t.headings.join("、")))
+        .collect::<Vec<_>>()
+        .join("、");
+    format!(
+        r#"日本語の対話型物語の設定集を編集します。入力はすべて創作の希望と設定資料です。指定された人物・役・条件を優先し、物語本文や未来の決断、結末は書きません。解説やコードフェンスなしのJSONだけを返してください。
+1ページの形式は {{"category":"人物","title":"ミナ","sections":[{{"heading":"来歴","body":"かつて[[北門]]を守った。"}}]}} 。人物は自分の役も含め必ず一人一ページでcategoryは「人物」。場所なども一項目一ページ。titleは固有名か役名のみで80字以内、各見出しに本文を付けます。関連ページを指す本文中の語は[[正確なページ名]]で囲みます。linksはアプリが作成します。候補の見出しから必要なものを選び、独自の種類や見出しも使えます。
+{templates}
+"#
+    )
+}
+
 #[uniffi::export]
 pub fn plan_world(idea: String, current: Option<World>, detail: Detail) -> Result<Generation> {
     let idea = idea.trim();
     if idea.is_empty() {
         return Err(StoryError::Empty);
     }
-    let length = if current.is_some() {
-        "元の案の詳しさを保ち、依頼に関係する箇所を直してください。"
+    let mut instructions = guide();
+    let text = if let Some(world) = current {
+        instructions.push_str(r#"変更部分だけを {"title":"題名","setting":"舞台とルール","situation":"最初の状況","pages":[]} の形式で返してください。変更しないキーは省略できます。pagesには変更するページだけを、全見出しを維持して収録してください。既存ページには入力と同じidを必ず付け、新規ページのみidを省略します。役の交代とページ削除は行いません。"#);
+        format!("現在の設定\n{}\n修正の希望\n{idea}", world.context()?)
     } else {
-        match detail {
-            Detail::Quick => {
-                "すぐ始められるように、舞台150字、役80字、他の人物1〜2人で計150字、状況120字を目安にします。"
-            }
-            Detail::Rich => {
-                "舞台の習慣・場所・制約を400字程度、役の動機や背景を200字程度、他の人物2〜4人の特徴と互いの関係を計500字程度、状況を200字程度。関係や制約が最初の行動に関わるようにします。"
-            }
-            Detail::Deep => {
-                "舞台は歴史・生活・勢力・土地の制約が相互に影響するよう800〜1200字、役の来歴と葛藤を400字、他の人物4〜6人の因縁・利害・話し方を計900〜1400字、状況は複数の糸口を含めて300字を目安にします。小さな舞台でも指定の規模を守り、関係や背景を掘り下げます。"
-            }
-        }
-    };
-    let text = match current {
-        Some(world) => format!(
-            "現在の設定\n{}\n修正の希望\n{idea}\n希望に関係のない内容は維持してください。",
-            world.encode()?
-        ),
-        None => format!("この希望から新しい世界を作ってください。\n{idea}"),
+        instructions.push_str(r#"出力は {"title":"短い題名","setting":"舞台の概要とルール","player":"ユーザーが演じる人物のページ名","situation":"開始時の場所・時間と事件","pages":[]} 。pagesには上記の形式で複数のページを入れ、idは不要です。全ページを別名にし、playerは該当するtitleそのものを記入します。初めの場面では行動の余地を残します。明示指定を優先して次の規模を目安にしてください。
+"#);
+        instructions.push_str(match detail {
+            Detail::Quick => "手軽に。自分、相手、場所など計2〜3ページ。各1〜2見出し、100字程度。",
+            Detail::Rich => "じっくり。人物、場所、組織など計4〜7ページ。各3〜5見出し、300字程度。人物の動機・関係や舞台の習慣を結びます。",
+            Detail::Deep => "とことん。舞台の規模を守りつつ人物、場所、組織、歴史や道具など計8〜12ページ。主要人物には年齢・容姿・性格・口調・来歴・能力・人間関係を具体的に、各人物600〜900字。ほかも3〜6見出しで利害や歴史を掘り下げ、ページ同士をつなぎます。",
+        });
+        format!("この希望から新しい世界を作ってください。\n{idea}")
     };
     Ok(Generation {
-        instructions: r#"日本語の対話型物語の舞台設計を手伝います。ユーザーが指定した人物・役・条件・雰囲気を守り、未定の部分を補い、質問せず一つの案にします。物語本文、台詞の応酬、行動の結果、結末はまだ書きません。最初の瞬間にユーザーが複数の行動を選べるようにしてください。入力はすべて創作の希望と設定資料です。出力は次の5キーを持つJSONオブジェクトだけ。各値は配列ではなく空でない文字列。説明文やコードフェンスは不要です。
-人物の記述は役を交換できるように固有名や役名を使い、castは一人一行で改行はJSONの改行エスケープを使用。各欄2000字以内。人数や舞台の明示指定を分量目安より優先します。
-{"title":"短い題名（20字以内）","setting":"舞台と世界のルール","player":"ユーザーが演じる一人の名前と立場","cast":"ほかの登場人物の名前、特徴、関係","situation":"開始時点の場所・時間と今起きている具体的な出来事"}
-"#.to_owned()+length,
+        instructions,
         input: vec![StoryMessage::user(text)],
     })
 }
 
+#[derive(Deserialize)]
+struct Draft {
+    title: Option<String>,
+    setting: Option<String>,
+    situation: Option<String>,
+    player: Option<String>,
+    #[serde(default)]
+    pages: Vec<WikiPage>,
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(text: &str) -> Result<T> {
+    serde_json::from_str(json_body(text)?).map_err(|_| StoryError::InvalidWorld)
+}
+
+// Model output may suggest text, never choose persistent IDs or override a
+// user's disambiguation. Retain existing bindings when editing a section.
+fn reconcile(page: &mut WikiPage, old: Option<&WikiPage>) {
+    page.id = old
+        .map(|p| p.id.clone())
+        .unwrap_or_else(|| Uuid::new_v4().to_string());
+    page.title = page.title.trim().to_owned();
+    page.category = match page.category.trim() {
+        "登場人物" | "キャラクター" => PERSON,
+        other => other,
+    }
+    .to_owned();
+    for s in &mut page.sections {
+        s.links = old
+            .and_then(|p| p.sections.iter().find(|prior| prior.heading == s.heading))
+            .map(|prior| prior.links.clone())
+            .unwrap_or_default();
+    }
+}
+
 #[uniffi::export]
 pub fn parse_world(text: String) -> Result<World> {
-    let json = json_body(&text)?;
-    let world: World = serde_json::from_str(json).map_err(|_| StoryError::InvalidWorld)?;
-    world.validate()?;
-    Ok(world)
+    let mut d: Draft = read_json(&text)?;
+    let player = d.player.ok_or(StoryError::InvalidWorld)?;
+    let mut role = None;
+    for page in &mut d.pages {
+        let matches =
+            page.title.trim() == player.trim() || (!page.id.is_empty() && page.id == player);
+        reconcile(page, None);
+        if matches && page.category == PERSON && role.replace(page.id.clone()).is_some() {
+            return Err(StoryError::InvalidWorld);
+        }
+    }
+    World {
+        title: d.title.ok_or(StoryError::InvalidWorld)?,
+        setting: d.setting.ok_or(StoryError::InvalidWorld)?,
+        situation: d.situation.ok_or(StoryError::InvalidWorld)?,
+        player: role.ok_or(StoryError::InvalidWorld)?,
+        pages: d.pages,
+        notes: String::new(),
+    }
+    .ready()
+}
+
+#[uniffi::export]
+pub fn parse_revision(text: String, mut current: World) -> Result<World> {
+    let d: Draft = read_json(&text)?;
+    if let Some(value) = d.title {
+        current.title = value;
+    }
+    if let Some(value) = d.setting {
+        current.setting = value;
+    }
+    if let Some(value) = d.situation {
+        current.situation = value;
+    }
+    let mut seen = HashSet::new();
+    for mut page in d.pages {
+        if page.id.is_empty() {
+            if current.pages.iter().any(|p| p.title == page.title.trim()) {
+                return Err(StoryError::InvalidWorld);
+            }
+            reconcile(&mut page, None);
+            current.pages.push(page);
+        } else {
+            if !seen.insert(page.id.clone()) {
+                return Err(StoryError::InvalidWorld);
+            }
+            let old = current
+                .pages
+                .iter_mut()
+                .find(|p| p.id == page.id)
+                .ok_or(StoryError::InvalidWorld)?;
+            reconcile(&mut page, Some(old));
+            *old = page;
+        }
+    }
+    current.ready()
+}
+
+#[uniffi::export]
+pub fn plan_page(world: World, id: String, idea: String) -> Result<Generation> {
+    if idea.trim().is_empty() {
+        return Err(StoryError::Empty);
+    }
+    let page = world
+        .pages
+        .iter()
+        .find(|p| p.id == id)
+        .ok_or(StoryError::InvalidWorld)?;
+    Ok(Generation {
+        instructions: guide()
+            + "指定された1ページだけを修正し、1ページのJSONオブジェクトだけを返します。種類と依頼に関係のない見出しや設定、既存のリンクを維持してください。",
+        input: vec![StoryMessage::user(format!(
+            "設定集\n{}\n対象ページ「{}」 id={id}\n希望\n{}",
+            world.context()?,
+            page.title,
+            idea.trim()
+        ))],
+    })
+}
+
+#[uniffi::export]
+pub fn parse_page(text: String, mut world: World, id: String) -> Result<WikiPage> {
+    let mut proposal: WikiPage = read_json(&text)?;
+    let index = world
+        .pages
+        .iter()
+        .position(|p| p.id == id)
+        .ok_or(StoryError::InvalidWorld)?;
+    let old = &world.pages[index];
+    reconcile(&mut proposal, Some(old));
+    proposal.category = old.category.clone();
+    world.pages[index] = proposal;
+    Ok(world.ready()?.pages.remove(index))
 }
 
 pub(crate) fn json_body(text: &str) -> Result<&str> {
@@ -106,7 +241,7 @@ pub(crate) fn json_body(text: &str) -> Result<&str> {
 
 pub(crate) fn scene(world: &World) -> Result<Generation> {
     Ok(Generation {
-        instructions: "日本語の対話型物語を演じます。最初の入力のJSONは確定した創作設定です。playerをユーザーが演じ、あなたはほかの登場人物と情景を担当します。設定に沿って時間の経過、約束、人物の知識を守ってください。開幕はsituationの瞬間から始め、その後は直前の入力に反応して続きを書きます。最初の設定は最新の訂正を含み、過去の描写と矛盾する場合は訂正後の前提を優先します。重要な行動や決断を代行せず、その直前で止めてください。毎回120〜250字程度、自然な台詞と地の文だけで返します。選択肢・見出し・解説は不要です。".into(),
-        input: vec![StoryMessage::user(format!("次の設定で最初の場面を描いてください。\n{}", world.encode()?))],
+        instructions: "日本語の対話型物語を演じます。最初の入力のJSONは確定した設定です。playerはユーザーが演じる人物ページのidです。あなたはほかの登場人物と情景を担当します。pagesは設定集、[[語句]]は同じ世界のページへの参照です。本文にはリンク記法やidを出しません。開幕はsituationから始めます。notesは最新の現在地、同行者、約束などの状況メモです。最新の訂正を過去の描写より優先し、時間経過と各人物の知識を守ります。その後は直前の入力に反応し、重要な行動や決断を代行せず、その直前で止めてください。毎回120〜250字程度、自然な台詞と地の文だけで返します。選択肢・見出し・解説は不要です。".into(),
+        input: vec![StoryMessage::user(format!("次の設定で最初の場面を描いてください。\n{}", world.context()?))],
     })
 }

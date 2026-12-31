@@ -1,4 +1,4 @@
-use super::{Result, StoryError, StoryMessage, StorySnapshot, TURN_LIMIT, World, parse_world};
+use super::{Result, StoryError, StoryMessage, StorySnapshot, TURN_LIMIT, World, bind_wiki};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use std::sync::{Arc, Mutex, MutexGuard};
 use uuid::Uuid;
@@ -42,7 +42,7 @@ impl StoryStore {
             },
         )?;
         let world = data
-            .map(parse_world)
+            .map(World::decode)
             .transpose()
             .map_err(|_| StoryError::Storage)?;
         let mut query =
@@ -106,11 +106,12 @@ impl StoryStore {
         let mut rows = query.query(rusqlite::params_from_iter(key))?;
         let mut items = vec![];
         while let Some(row) = rows.next()? {
-            let world = parse_world(row.get(1)?).map_err(|_| StoryError::Storage)?;
+            let world = World::decode(row.get(1)?)?;
+            let player = world.player_name()?.to_owned();
             items.push(LibraryItem {
                 id: row.get(0)?,
                 title: row.get::<_, Option<String>>(2)?.unwrap_or(world.title),
-                player: world.player,
+                player,
                 preview: row
                     .get::<_, Option<String>>(3)?
                     .unwrap_or(world.situation)
@@ -135,14 +136,16 @@ impl StoryStore {
         let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let version = tx.query_row("PRAGMA user_version", [], |row| row.get::<_, i64>(0))?;
         match version {
-            0..=2 => {
-                if version != 0 {
+            0..=3 => {
+                if version == 3 {
+                    tx.execute_batch("DROP TABLE checkpoints; DROP TABLE turns; DROP TABLE library; DROP TABLE books;")?;
+                } else if version != 0 {
                     tx.execute_batch("DROP TABLE turns; DROP TABLE story;")?;
                 }
                 tx.execute_batch(include_str!("schema.sql"))?;
                 tx.execute("INSERT INTO library(slot,revision) VALUES(1,?1)", [uid()])?;
             }
-            3 => {}
+            4 => {}
             _ => return Err(StoryError::Unsupported),
         }
         tx.commit()?;
@@ -180,7 +183,7 @@ impl StoryStore {
                 .optional()?
                 .ok_or(StoryError::Conflict)?;
             if duplicate {
-                Self::insert(tx, &parse_world(initial)?)?;
+                Self::insert(tx, &World::decode(initial)?)?;
             } else {
                 tx.execute("UPDATE library SET active=?1", [id])?;
             }
@@ -189,10 +192,11 @@ impl StoryStore {
     }
 
     pub fn new_book(&self, revision: String, world: World) -> Result<StorySnapshot> {
-        self.change(&revision, |tx, _| Self::insert(tx, &world))
+        self.change(&revision, |tx, _| Self::insert(tx, &bind_wiki(world)))
     }
 
     pub fn save_world(&self, revision: String, world: World) -> Result<StorySnapshot> {
+        let world = bind_wiki(world);
         self.change(&revision, |tx, state| {
             if let Some(id) = &state.world_id {
                 tx.execute(
@@ -206,6 +210,23 @@ impl StoryStore {
             }
             Ok(())
         })
+    }
+
+    pub fn world_at(&self, revision: String, turn: u32) -> Result<World> {
+        let db = self.lock()?;
+        let data = db
+            .query_row(
+                "SELECT CASE WHEN ?1=0 THEN opening_world ELSE context END
+             FROM library JOIN books ON active=books.id
+             LEFT JOIN turns ON turns.book=active AND ordinal=?1
+             WHERE revision=?2",
+                params![turn, revision],
+                |row| row.get::<_, Option<String>>(0),
+            )
+            .optional()?
+            .flatten()
+            .ok_or(StoryError::Conflict)?;
+        World::decode(data)
     }
 
     pub fn checkpoints(&self, book: String) -> Result<Vec<LibraryItem>> {
@@ -224,17 +245,24 @@ impl StoryStore {
                 return Err(StoryError::Empty);
             }
             let data = serde_json::to_string(&state.messages).map_err(|_| StoryError::Storage)?;
+            let mut query = tx.prepare(
+                "SELECT opening_world AS frame,0 AS n FROM books WHERE id=?1
+                 UNION ALL SELECT context,ordinal FROM turns WHERE book=?1 ORDER BY n"
+            )?;
+            let frames = query.query_map([&state.world_id], |row| row.get::<_, String>(0))?
+                .collect::<rusqlite::Result<Vec<_>>>()?;
+            let frames = serde_json::to_string(&frames).map_err(|_| StoryError::Storage)?;
             let preview = state.messages.last().map_or(opening, |m| &m.content);
             tx.execute(
-                "INSERT INTO checkpoints(id,book,name,world,opening,history,turn_count,preview)
-                SELECT ?1,id,?2,world,opening,?3,?4,?5 FROM books WHERE id=?6",
+                "INSERT INTO checkpoints(id,book,name,world,opening,history,turn_count,preview,frames)
+                SELECT ?1,id,?2,world,opening,?3,?4,?5,?7 FROM books WHERE id=?6",
                 params![
                     uid(),
                     name,
                     data,
                     (state.messages.len() / 2) as i64,
                     preview,
-                    state.world_id
+                    state.world_id, frames
                 ],
             )?;
             Ok(())
@@ -244,23 +272,24 @@ impl StoryStore {
     pub fn restore(&self, revision: String, id: String) -> Result<StorySnapshot> {
         self.change(&revision, |tx, state| {
             let book = state.world_id.as_ref().ok_or(StoryError::WrongStage)?;
-            let (world, opening, data): (String, String, String) = tx
+            let (world, opening, data, frames): (String, String, String, String) = tx
                 .query_row(
-                    "SELECT world,opening,history FROM checkpoints WHERE id=?1 AND book=?2",
+                    "SELECT world,opening,history,frames FROM checkpoints WHERE id=?1 AND book=?2",
                     params![id, book],
-                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+                    |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
                 )
                 .optional()?
                 .ok_or(StoryError::Conflict)?;
             let messages: Vec<StoryMessage> =
                 serde_json::from_str(&data).map_err(|_| StoryError::Storage)?;
             let (turns, remainder) = messages.as_chunks::<2>();
-            if !remainder.is_empty() {
+            let frames:Vec<String>=serde_json::from_str(&frames).map_err(|_|StoryError::Storage)?;
+            if !remainder.is_empty() || frames.len()!=turns.len()+1 {
                 return Err(StoryError::Storage);
             }
             tx.execute(
-                "UPDATE books SET world=?1,opening=?2,modified=unixepoch() WHERE id=?3",
-                params![world, opening, book],
+                "UPDATE books SET world=?1,opening=?2,opening_world=?4,modified=unixepoch() WHERE id=?3",
+                params![world, opening, book, frames[0]],
             )?;
             tx.execute("DELETE FROM turns WHERE book=?1", [book])?;
             for (i, [prompt, reply]) in turns.iter().enumerate() {
@@ -268,8 +297,8 @@ impl StoryStore {
                     return Err(StoryError::Storage);
                 }
                 tx.execute(
-                    "INSERT INTO turns VALUES(?1,?2,?3,?4)",
-                    params![book, i as i64 + 1, prompt.content, reply.content],
+                    "INSERT INTO turns VALUES(?1,?2,?3,?4,?5)",
+                    params![book, i as i64 + 1, prompt.content, reply.content, frames[i+1]],
                 )?;
             }
             Ok(())
