@@ -66,6 +66,34 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(ambiguous.first?.text, links)
     }
 
+    @MainActor func testTappablePortraitsKeepTheSameRowSize() async throws {
+        let suite = "portrait-layout-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set(false, forKey: DisplayKey.speakerNames)
+        let world = try sample()
+        let cast = SceneCast(world)
+        let line = "ミナ「はい」"
+        let linked = TranscriptLinks.annotate(line, pages: world.pages, turn: 1)
+        XCTAssertNotNil(cast.blocks(linked, hideNames: true).first?.speakerLink)
+        var editable = cast
+        editable.mobs["ミナ"] = MobPortrait(name: "ミナ", parts: avatarPresets()[0])
+
+        for size in PortraitSize.allCases {
+            defaults.set(size.rawValue, forKey: DisplayKey.portraitSize)
+            func rowSize(_ text: AttributedString, _ speakers: SceneCast) -> CGSize {
+                let row = Dialogue(text: text, cast: speakers, editMob: { _ in })
+                    .fixedSize().defaultAppStorage(defaults)
+                return UIHostingController(rootView: row)
+                    .sizeThatFits(in: CGSize(width: 335, height: 667))
+            }
+            let plain = rowSize(AttributedString(line), cast)
+            XCTAssertGreaterThanOrEqual(plain.height, size.points)
+            XCTAssertEqual(rowSize(linked, cast), plain, size.rawValue)
+            XCTAssertEqual(rowSize(AttributedString(line), editable), plain, size.rawValue)
+        }
+    }
+
     func testPortraitEditsAndArchivedCastSurviveReopening() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -341,6 +369,14 @@ final class WikiTests: XCTestCase {
         var cast = SceneCast()
         cast.names = ["ミナ": avatarPresets()[0], "ルカ": avatarPresets()[1]]
         let lines = "西の空に、最後の光が残っていた。\nミナ「待って。門が閉まる前に、この手紙だけでも届けないと」\nルカ「僕も一緒に行くよ」\n二人は顔を見合わせた。\n「そこで何をしている？」"
+        // Only the middle speaker has a link on the face. The first speaker
+        // already has a link in the narration and the last one is a repeat.
+        let exchanges = TranscriptLinks.annotate(
+            "ミナは門を指さした。\nミナ「北門で会える？」\nルカ「日暮れに行くよ」\nミナ「待ってるね」",
+            pages: world.pages + [WikiPage(id: "luka", title: "ルカ", category: "人物",
+                                           avatar: [], photo: nil, sections: [])], turn: 2)
+        let alignment = Dialogue(text: exchanges, cast: cast)
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
         let mobDB = LocalStory(subject: "mob-preview", root: root)
         let mobEmpty = try await mobDB.load()
         let mobSaved = try await mobDB.save(mobEmpty, world: sample())
@@ -369,6 +405,7 @@ final class WikiTests: XCTestCase {
         journalBook.display(journalState)
         let screens: [(String, AnyView)] = [
             ("default", AnyView(preview)),
+            ("alignment-dark", AnyView(alignment)),
             ("journal", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil))),
             ("journal-pins", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil, tab: .pins))),
             ("subtle", AnyView(preview)),
@@ -420,6 +457,7 @@ final class WikiTests: XCTestCase {
                     defaults.removeObject(forKey: key)
                 }
             }
+            if name == "alignment-dark" { defaults.set(PortraitSize.small.rawValue, forKey: DisplayKey.portraitSize) }
             defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
             defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
             defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
@@ -442,7 +480,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if subtle || ["standard", "default", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {

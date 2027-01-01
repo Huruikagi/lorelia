@@ -106,7 +106,10 @@ struct Dialogue: View {
                         let block = blocks[i]
                         HStack(alignment: .top, spacing: 10) {
                             if let face = block.portrait {
+                                // Reserve only the visible face; the 44pt hit target
+                                // extends into the spacing without indenting this row.
                                 icon(face, block: block, size: size)
+                                    .frame(width: size, height: size)
                             }
                             StoryText(block.text).padding(.top, block.portrait == nil ? 0 : max(0, (size - 28) / 2))
                         }
