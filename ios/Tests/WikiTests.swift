@@ -36,33 +36,39 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(cast.speaker("ルカ「僕だ」"), presets[1])
     }
 
-    func testHiddenNameMovesOnlyItsOwnLinkToTheFace() throws {
+    func testPortraitLinksAreIndependentOfNameVisibilityAndTextLinks() throws {
         var world = try sample()
         let raw = "  ミナ ： 「北門へ急いで、ミナ！」\nミナ:「走って」\nミナが走る。\n旅人「誰？」"
         let links = TranscriptLinks.annotate(raw, pages: world.pages, turn: 7)
-        let cast = SceneCast(world)
+        let cast = SceneCast(world, turn: 7)
+        let path = "/7/" + world.player
+        XCTAssertEqual(cast.playerLink?.path, path)
         for style in TermStyle.allCases {
             let styled = style.apply(to: links)
             let blocks = cast.blocks(styled, hideNames: true)
             XCTAssertEqual(blocks.count, 3)
             guard blocks.count == 3 else { return }
-            XCTAssertEqual(blocks[0].hiddenName, "ミナ")
+            XCTAssertEqual(blocks[0].speakerName, "ミナ")
             XCTAssertEqual(String(blocks[0].text.characters), "「北門へ急いで、ミナ！」")
             XCTAssertEqual(String(blocks[1].text.characters), "「走って」")
-            XCTAssertNil(blocks[1].speakerLink)
+            XCTAssertEqual(blocks[1].speakerLink?.path, path)
             XCTAssertEqual(String(blocks[2].text.characters), "ミナが走る。\n旅人「誰？」")
-            XCTAssertEqual(blocks[0].speakerLink?.path, style == .off ? nil : "/7/" + world.player)
+            XCTAssertEqual(blocks[0].speakerLink?.path, path)
+            XCTAssertEqual(cast.blocks(styled).compactMap { $0.speakerLink?.path }, [path, path])
             let inside = blocks[0].text.runs.compactMap { $0.link?.path }
             XCTAssertEqual(inside, style == .off ? [] : ["/7/" + world.pages[1].id])
             XCTAssertEqual(styled.runs.contains { $0.underlineStyle != nil }, style == .standard)
         }
+        let prose = TranscriptLinks.annotate("ミナが笑う。\nミナ「北門へ」", pages: world.pages, turn: 7)
+        XCTAssertEqual(cast.blocks(prose, hideNames: true).last?.speakerLink?.path, path)
         XCTAssertEqual(String(links.characters), raw)
         XCTAssertEqual(cast.blocks(links).map { String($0.text.characters) }.joined(separator: "\n"), raw)
         var twin = world.pages[0]
         twin.id = UUID().uuidString
         world.replacePage(twin)
-        let ambiguous = SceneCast(world).blocks(links, hideNames: true)
+        let ambiguous = SceneCast(world, turn: 7).blocks(links, hideNames: true)
         XCTAssertEqual(ambiguous.count, 1)
+        XCTAssertNil(ambiguous.first?.speakerLink)
         XCTAssertEqual(ambiguous.first?.text, links)
     }
 
@@ -75,7 +81,8 @@ final class WikiTests: XCTestCase {
         let cast = SceneCast(world)
         let line = "ミナ「はい」"
         let linked = TranscriptLinks.annotate(line, pages: world.pages, turn: 1)
-        XCTAssertNotNil(cast.blocks(linked, hideNames: true).first?.speakerLink)
+        let linkedCast = SceneCast(world, turn: 1)
+        XCTAssertNotNil(linkedCast.blocks(linked, hideNames: true).first?.speakerLink)
         var editable = cast
         editable.mobs["ミナ"] = MobPortrait(name: "ミナ", parts: avatarPresets()[0])
 
@@ -89,7 +96,7 @@ final class WikiTests: XCTestCase {
             }
             let plain = rowSize(AttributedString(line), cast)
             XCTAssertGreaterThanOrEqual(plain.height, size.points)
-            XCTAssertEqual(rowSize(linked, cast), plain, size.rawValue)
+            XCTAssertEqual(rowSize(linked, linkedCast), plain, size.rawValue)
             XCTAssertEqual(rowSize(AttributedString(line), editable), plain, size.rawValue)
         }
     }
@@ -113,6 +120,9 @@ final class WikiTests: XCTestCase {
         let links = try await reopened.termLinks(state, terms: false)
         XCTAssertTrue(links.lines.isEmpty)
         XCTAssertEqual(links.casts[-1]?.player, old)
+        let history = try await reopened.sceneCast(state, turn: 0)
+        XCTAssertEqual(history.speakerLinks["ミナ"]?.path, "/0/" + world.player)
+        XCTAssertEqual(history.playerLink, links.casts[-1]?.playerLink)
         let data = try XCTUnwrap(avatarPng(parts: old, size: 120))
         XCTAssertEqual(UIImage(data: data)?.size.width, 120)
     }
@@ -159,6 +169,7 @@ final class WikiTests: XCTestCase {
         let blocks = history.blocks(AttributedString(goblins))
         XCTAssertEqual(blocks.compactMap(\.mob), world.mobs)
         XCTAssertEqual(blocks.count, 5)
+        XCTAssertTrue(blocks.allSatisfy { $0.speakerLink == nil })
         var person = latest.pages[0]
         person.title = a.name
         latest.replacePage(person)
@@ -369,13 +380,18 @@ final class WikiTests: XCTestCase {
         var cast = SceneCast()
         cast.names = ["ミナ": avatarPresets()[0], "ルカ": avatarPresets()[1]]
         let lines = "西の空に、最後の光が残っていた。\nミナ「待って。門が閉まる前に、この手紙だけでも届けないと」\nルカ「僕も一緒に行くよ」\n二人は顔を見合わせた。\n「そこで何をしている？」"
-        // Only the middle speaker has a link on the face. The first speaker
-        // already has a link in the narration and the last one is a repeat.
+        // The first and last speakers have no text link on their names.
+        var exchangeWorld = world
+        exchangeWorld.pages[0].avatar = avatarPresets()[0]
+        exchangeWorld.replacePage(WikiPage(id: "luka", title: "ルカ", category: "人物",
+                                           avatar: avatarPresets()[1], photo: nil, sections: []))
         let exchanges = TranscriptLinks.annotate(
             "ミナは門を指さした。\nミナ「北門で会える？」\nルカ「日暮れに行くよ」\nミナ「待ってるね」",
-            pages: world.pages + [WikiPage(id: "luka", title: "ルカ", category: "人物",
-                                           avatar: [], photo: nil, sections: [])], turn: 2)
-        let alignment = Dialogue(text: exchanges, cast: cast)
+            pages: exchangeWorld.pages, turn: 2)
+        let exchangeCast = SceneCast(exchangeWorld, turn: 2)
+        XCTAssertEqual(exchangeCast.blocks(exchanges, hideNames: true).compactMap { $0.speakerLink?.lastPathComponent },
+                       [world.player, "luka", world.player])
+        let alignment = Dialogue(text: exchanges, cast: exchangeCast)
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
         let mobDB = LocalStory(subject: "mob-preview", root: root)
         let mobEmpty = try await mobDB.load()

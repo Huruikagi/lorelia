@@ -6,12 +6,14 @@ struct SceneCast {
     var names: [String: [UInt32]] = [:]
     var player: [UInt32]?
     var playerPhoto: String?
+    var playerLink: URL?
+    var speakerLinks: [String: URL] = [:]
     var photos: [String: String] = [:]
     var mobs: [String: MobPortrait] = [:]
 
     init() {}
 
-    init(_ world: World, mobs roster: [MobPortrait]? = nil) {
+    init(_ world: World, mobs roster: [MobPortrait]? = nil, turn: UInt32? = nil) {
         let reserved = Set(world.pages.map(\.title))
         for mob in roster ?? world.mobs where !reserved.contains(mob.name) {
             names[mob.name] = mob.parts
@@ -21,9 +23,13 @@ struct SceneCast {
         let role = people.first { $0.id == world.player }
         player = role?.portraitParts
         playerPhoto = role?.photo
+        if let turn, let role { playerLink = TranscriptLinks.url(turn: turn, id: role.id) }
+        // A portrait identifies its speaker even when the first text link
+        // for that person appeared in narration or an earlier line.
         for (name, matches) in Dictionary(grouping: people, by: \.title) where matches.count == 1 {
             names[name] = matches[0].portraitParts
             photos[name] = matches[0].photo
+            if let turn { speakerLinks[name] = TranscriptLinks.url(turn: turn, id: matches[0].id) }
         }
     }
 
@@ -36,7 +42,7 @@ struct SceneCast {
         let portrait: [UInt32]?
         var mob: MobPortrait? = nil
         var photo: String? = nil
-        var hiddenName: String?
+        var speakerName: String?
         var speakerLink: URL?
     }
 
@@ -56,18 +62,12 @@ struct SceneCast {
                     }
                 }
                 var body = line
-                var link: URL?
                 if hideNames, let quote = chars[line..<end].firstIndex(of: "「") {
-                    // Only transfer the hidden name's own link, never one in the speech.
-                    let prefix = AttributedString(text[line..<quote])
-                    for run in prefix.runs where run.link != nil {
-                        if String(prefix[run.range].characters) == label { link = run.link }
-                    }
                     body = quote
                 }
                 result.append(Block(text: AttributedString(text[body..<end]), portrait: parts,
                                     mob: mobs[label], photo: photos[label],
-                                    hiddenName: body == line ? nil : label, speakerLink: link))
+                                    speakerName: label, speakerLink: speakerLinks[label]))
                 start = next
             }
             line = next
@@ -96,7 +96,7 @@ struct Dialogue: View {
                 HStack(alignment: .top, spacing: 10) {
                     StoryText(content, player: true)
                     if preferences.player, let face = cast.player {
-                        Portrait(parts: face, size: size, photo: cast.playerPhoto)
+                        icon(face, size: size, photo: cast.playerPhoto, name: "主人公", link: cast.playerLink)
                     }
                 }
             } else {
@@ -106,10 +106,8 @@ struct Dialogue: View {
                         let block = blocks[i]
                         HStack(alignment: .top, spacing: 10) {
                             if let face = block.portrait {
-                                // Reserve only the visible face; the 44pt hit target
-                                // extends into the spacing without indenting this row.
-                                icon(face, block: block, size: size)
-                                    .frame(width: size, height: size)
+                                icon(face, size: size, photo: block.photo, name: block.speakerName,
+                                     link: block.speakerLink, mob: block.mob)
                             }
                             StoryText(block.text).padding(.top, block.portrait == nil ? 0 : max(0, (size - 28) / 2))
                         }
@@ -120,22 +118,25 @@ struct Dialogue: View {
         .tint(preferences.style == .subtle ? Color.quietLink : Color.pine)
     }
 
-    @ViewBuilder private func icon(_ parts: [UInt32], block: SceneCast.Block, size: CGFloat) -> some View {
-        let portrait = Portrait(parts: parts, size: size, photo: block.photo)
+    private func icon(_ parts: [UInt32], size: CGFloat, photo: String?, name: String?,
+                      link: URL?, mob: MobPortrait? = nil) -> some View {
+        let portrait = Portrait(parts: parts, size: size, photo: photo)
         let target = portrait.frame(minWidth: 44, minHeight: 44).contentShape(Rectangle())
-        if let mob = block.mob, let editMob {
-            Button { editMob(mob) } label: { target }
-                .buttonStyle(.plain).accessibilityLabel("\(mob.name)のアイコンを編集")
-        } else if let name = block.hiddenName {
-            if let url = block.speakerLink {
-                Link(destination: url) { target }
+        return Group {
+            if let mob, let editMob {
+                Button { editMob(mob) } label: { target }
+                    .buttonStyle(.plain).accessibilityLabel("\(mob.name)のアイコンを編集")
+            } else if let name, let link, preferences.terms {
+                Link(destination: link) { target }
                     .buttonStyle(.plain).accessibilityLabel("\(name)の人物ページ")
-            } else {
+            } else if let name, !preferences.names && !player {
                 ZStack { portrait }
                     .accessibilityElement(children: .ignore).accessibilityLabel(name)
+            } else {
+                portrait
             }
-        } else {
-            portrait
         }
+        // Keep the 44pt hit target without indenting a tappable row.
+        .frame(width: size, height: size)
     }
 }

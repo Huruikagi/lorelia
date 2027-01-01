@@ -292,7 +292,7 @@ struct DisplaySettings: View {
                 VStack(alignment: .leading, spacing: 8) {
                     control("本編の用語リンク", choices: TermStyle.allCases,
                             selection: Binding(get: { dialogue.style }, set: { dialogue.style = $0 }), title: \.rawValue)
-                    Text("「控えめ」は下線を消します。色の付いた名前や、名前の代わりに表示される顔をタップすると、その場面の設定を開けます。")
+                    Text("「控えめ」は下線を消します。人物ページがある顔は、本編でも履歴でもタップするとその場面の設定を開けます。「オフ」にすると顔のリンクも無効になります。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 DialoguePreview()

@@ -7,7 +7,6 @@ struct StoryPage: View {
     @State private var archive: SceneRecord?
     @State private var history = false
     @State private var recap = false
-    @State private var article: SceneArticle?
     @State private var editingMob: MobPortrait?
     @AppStorage(DisplayKey.terms) private var terms = true
     @State private var links = TranscriptLinks()
@@ -56,7 +55,6 @@ struct StoryPage: View {
             guard terms || portraits, let local = book.local else { links = TranscriptLinks(); return }
             if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled { links = result }
         }
-        .sheet(item: $article) { item in ArticleSheet(item: item) }
         .sheet(item: $editingMob) { mob in
             AvatarEditor(parts: mob.parts, mobName: mob.name) { parts in
                 guard parts != mob.parts, let local = book.local, var world = story.world else { return }
@@ -131,19 +129,7 @@ struct StoryPage: View {
                     }
                 }.scrollTargetLayout().padding(20)
             }
-            .environment(\.openURL, OpenURLAction { url in
-                guard url.scheme == "lorelia", url.host == "scene", terms,
-                      links.revision == story.revision, !book.busy, let local = book.local,
-                      url.pathComponents.count == 3, let turn = UInt32(url.pathComponents[1])
-                else { return .discarded }
-                book.run("設定を読み込み中") {
-                    let world = try await local.archive(story, turn: turn).after
-                    if let page = world.page(url.lastPathComponent) {
-                        article = SceneArticle(world: world, page: page, turn: turn)
-                    }
-                }
-                return .handled
-            })
+            .modifier(SceneLinks(book: book, story: story, enabled: terms && links.revision == story.revision))
             .scrollDismissesKeyboard(.interactively)
             .scrollPosition(id: $visibleMessage, anchor: .top)
             .onAppear {

@@ -72,6 +72,10 @@ struct TranscriptLinks {
     var lines: [Int: AttributedString] = [:]
     var casts: [Int: SceneCast] = [:]
 
+    static func url(turn: UInt32, id: String) -> URL? {
+        URL(string: "lorelia://scene/\(turn)/\(id)")
+    }
+
     // Reserve every occurrence of longer names, even when ambiguous or already linked.
     static func annotate(_ text: String, pages: [WikiPage], turn: UInt32) -> AttributedString {
         let groups = Dictionary(grouping: pages, by: \.title)
@@ -98,7 +102,7 @@ struct TranscriptLinks {
         for (range, id) in matches.sorted(by: { $0.0.lowerBound < $1.0.lowerBound }) {
             result += AttributedString(String(text[start..<range.lowerBound]))
             var term = AttributedString(String(text[range]))
-            term.link = URL(string: "lorelia://scene/\(turn)/\(id)")
+            term.link = url(turn: turn, id: id)
             term.underlineStyle = .single
             result += term
             start = range.upperBound
@@ -124,7 +128,7 @@ extension LocalStory {
             let turn = UInt32(skipped + i / 2 + 1)
             let frame = try archive(story, turn: turn)
             let world = frame.after
-            let cast = SceneCast(world, mobs: roster)
+            let cast = SceneCast(world, mobs: roster, turn: turn)
             roster = frame.before.mobs
             for j in i...(i+1) {
                 result.casts[j] = cast
@@ -135,7 +139,7 @@ extension LocalStory {
         }
         if skipped == 0, let opening = story.opening {
             let world = try archive(story, turn: 0).after
-            result.casts[-1] = SceneCast(world, mobs: roster)
+            result.casts[-1] = SceneCast(world, mobs: roster, turn: 0)
             if terms { result.lines[-1] = TranscriptLinks.annotate(opening, pages: world.pages, turn: 0) }
         }
         return result
@@ -145,7 +149,32 @@ extension LocalStory {
         let world = try archive(story, turn: turn).after
         var roster = story.world?.mobs
         if turn < story.turnCount { roster = try archive(story, turn: turn + 1).before.mobs }
-        return SceneCast(world, mobs: roster)
+        return SceneCast(world, mobs: roster, turn: turn)
+    }
+}
+
+struct SceneLinks: ViewModifier {
+    @ObservedObject var book: Book
+    let story: StorySnapshot
+    var enabled = true
+    @State private var article: SceneArticle?
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.openURL, OpenURLAction { url in
+                guard enabled, url.scheme == "lorelia", url.host == "scene",
+                      !book.busy, let local = book.local,
+                      url.pathComponents.count == 3, let turn = UInt32(url.pathComponents[1])
+                else { return .discarded }
+                book.run("設定を読み込み中") {
+                    let world = try await local.archive(story, turn: turn).after
+                    if let page = world.page(url.lastPathComponent) {
+                        article = SceneArticle(world: world, page: page, turn: turn)
+                    }
+                }
+                return .handled
+            })
+            .sheet(item: $article) { item in ArticleSheet(item: item) }
     }
 }
 

@@ -139,6 +139,7 @@ struct SceneReader: View {
             }.textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(20)
         }
         .id(turn)
+        .modifier(SceneLinks(book: book, story: book.story ?? story))
         .background(Color.paper)
         .navigationTitle(turnLabel(turn))
         .navigationBarTitleDisplayMode(.inline)
