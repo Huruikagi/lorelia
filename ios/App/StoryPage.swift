@@ -5,8 +5,11 @@ struct StoryPage: View {
     let story: StorySnapshot
     let opening: String
     @State private var archive: (record: SceneRecord, turn: UInt32)?
-    @State private var history = false
-    @State private var recap = false
+    private struct TrailStart: Identifiable {
+        let id = UUID()
+        let path: [JournalRoute]
+    }
+    @State private var trail: TrailStart?
     @State private var editingMob: MobPortrait?
     @AppStorage(DisplayKey.terms) private var terms = true
     @State private var links = TranscriptLinks()
@@ -26,10 +29,9 @@ struct StoryPage: View {
     @State private var readingAnchor: Int?
     private var skipped: Int { Int(story.turnCount) - story.messages.count / 2 }
 
-    private var historyButton: some View {
-        Button { book.draftCursor.finishTyping(); history = true } label: {
-            Label("履歴", systemImage: "clock.arrow.circlepath")
-        }.disabled(book.busy)
+    private func openTrail(_ path: [JournalRoute] = []) {
+        book.draftCursor.finishTyping()
+        trail = TrailStart(path: path)
     }
 
     private func settings(_ turn: Int) -> some View {
@@ -42,7 +44,8 @@ struct StoryPage: View {
             } label: {
                 Label("この場面の記録", systemImage: "book.closed")
             }.disabled(book.busy)
-            JournalButton(book: book, turn: UInt32(turn))
+            Button("軌跡に残す", systemImage: "pin") { openTrail([.record(UInt32(turn))]) }
+                .disabled(book.busy || book.local == nil)
         }.font(.caption)
     }
 
@@ -65,11 +68,8 @@ struct StoryPage: View {
                 }
             }
         }
-        .sheet(isPresented: $recap) {
-            if let local = book.local { RecapSheet(book: book, local: local, story: story) }
-        }
-        .sheet(isPresented: $history) {
-            if let local = book.local { HistoryView(book: book, local: local, story: story) }
+        .sheet(item: $trail) { start in
+            if let local = book.local { JournalView(book: book, local: local, path: start.path) }
         }
         .sheet(isPresented: Binding(get: { archive != nil }, set: { if !$0 { archive = nil } })) {
             if let archive { WikiBrowser(book: book, record: archive.record, recordTurn: archive.turn) }
@@ -87,7 +87,7 @@ struct StoryPage: View {
                             settings(0)
                         }.id(-1)
                     } else {
-                        Button("以前の場面を履歴で読み返す") { history = true }
+                        Button("以前の場面を軌跡で読み返す") { openTrail() }
                             .disabled(book.busy).font(.callout)
                         Divider()
                     }
@@ -114,7 +114,6 @@ struct StoryPage: View {
                         Label("応答の完了後に保存します", systemImage: "hourglass")
                             .font(.footnote).foregroundStyle(.secondary).id("end")
                     } else {
-                        JournalButton(book: book).font(.subheadline.bold())
                         if !book.metrics.isEmpty {
                             DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
                         }
@@ -161,9 +160,8 @@ struct StoryPage: View {
             }
             GenerationControls(book: book)
             HStack {
-                historyButton
-                Spacer()
-                Button("あらすじ") { book.draftCursor.finishTyping(); recap = true }.disabled(book.busy)
+                Button("軌跡", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { openTrail() }
+                    .disabled(book.busy || book.local == nil)
                 Spacer()
                 Button { book.draftCursor.finishTyping(); book.suggest() } label: {
                     Label("候補", systemImage: "lightbulb")

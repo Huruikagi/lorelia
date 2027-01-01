@@ -28,45 +28,6 @@ struct CurrentSituation: View {
     }
 }
 
-struct RecapSheet: View {
-    @ObservedObject var book: Book
-    let local: LocalStory
-    let story: StorySnapshot
-    @Environment(\.dismiss) private var dismiss
-    @State private var scenes: [HistoryScene] = []
-    @State private var failed = false
-
-    var body: some View {
-        NavigationStack {
-            List {
-                if failed {
-                    Text("あらすじを読み込めませんでした。")
-                } else if scenes.isEmpty {
-                    ProgressView()
-                }
-                ForEach(scenes, id: \.turn) { scene in
-                    NavigationLink(value: scene.turn) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(turnLabel(scene.turn)).font(.caption.bold()).foregroundStyle(Color.pine)
-                            Text(scene.recap).lineSpacing(5).fixedSize(horizontal: false, vertical: true)
-                        }.padding(.vertical, 6)
-                    }
-                }
-            }
-            .scrollContentBackground(.hidden).background(Color.paper)
-            .navigationTitle("前回のあらすじ")
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
-            .navigationDestination(for: UInt32.self) { turn in
-                SceneReader(book: book, local: local, story: story, turn: turn)
-            }
-            .task {
-                do { scenes = try await local.recentScenes(story) }
-                catch { failed = true }
-            }
-        }.readingAppearance()
-    }
-}
-
 struct TranscriptLinks {
     var revision: String?
     var lines: [Int: AttributedString] = [:]
@@ -113,10 +74,6 @@ struct TranscriptLinks {
 }
 
 extension LocalStory {
-    func recentScenes(_ story: StorySnapshot) throws -> [HistoryScene] {
-        Array(try history(story, through: story.turnCount).prefix(5).reversed())
-    }
-
     func termLinks(_ story: StorySnapshot, terms: Bool = true) async throws -> TranscriptLinks {
         var result = TranscriptLinks(revision: story.revision)
         let skipped = Int(story.turnCount) - story.messages.count / 2

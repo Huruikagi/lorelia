@@ -4,78 +4,159 @@ func turnLabel(_ turn: UInt32) -> String {
     turn == 0 ? "冒頭" : "ターン\(turn)"
 }
 
+struct HistoryFeed {
+    static let recentCount = 5
+    var query = ""
+    var anchor: UInt32?
+    private(set) var boundary: UInt32?
+    private(set) var scenes: [HistoryScene] = []
+    private(set) var loadedQuery: String?
+    private(set) var more: UInt32?
+
+    // The database returns an inclusive, newest-first page. Only searches keep that order.
+    mutating func receive(_ page: [HistoryScene], search: String, through: UInt32?) {
+        guard query.trimmed == search else { return }
+        if let through {
+            guard loadedQuery == search, through == more else { return }
+        } else {
+            anchor = nil
+            boundary = nil
+            scenes = []
+            loadedQuery = search
+        }
+        if search.isEmpty {
+            let batch = through == nil ? page.prefix(Self.recentCount) : page[...]
+            boundary = scenes.first?.turn
+            scenes.insert(contentsOf: batch.reversed(), at: 0)
+            more = batch.last.flatMap { $0.turn > 0 ? $0.turn - 1 : nil }
+        } else {
+            scenes.append(contentsOf: page)
+            more = page.count == 30 ? page.last.flatMap { $0.turn > 0 ? $0.turn - 1 : nil } : nil
+        }
+    }
+}
+
 struct HistoryView: View {
-    @ObservedObject var book: Book
     let local: LocalStory
     let story: StorySnapshot
-    @Environment(\.dismiss) private var dismiss
-    @State private var query = ""
-    @State private var scenes: [HistoryScene] = []
-    @State private var more: UInt32?
-    @State private var busy = false
+    @Binding var feed: HistoryFeed
+    @State private var loadingMore = false
     @State private var failed = false
+    @State private var recentHeights: [UInt32: CGFloat] = [:]
+    private let markerHeight: CGFloat = 44
+    private var search: String { feed.query.trimmed }
 
     var body: some View {
-        NavigationStack {
-            List {
-                Section {
-                    ForEach(scenes, id: \.turn) { scene in
-                        NavigationLink(value: scene.turn) {
-                            HistoryRow(scene: scene, query: query.trimmed)
+        VStack(spacing: 8) {
+            HStack(spacing: 14) {
+                HStack {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    TextField("台詞・行動・要約を検索", text: $feed.query)
+                        .submitLabel(.search).autocorrectionDisabled()
+                    if !feed.query.isEmpty {
+                        Button("消去", systemImage: "xmark.circle.fill") { feed.query = "" }
+                            .labelStyle(.iconOnly).foregroundStyle(.secondary)
+                    }
+                }.padding(10).background(Color.surface, in: RoundedRectangle(cornerRadius: 12))
+                NavigationLink("冒頭", value: JournalRoute.scene(0))
+            }.padding(.horizontal).font(.callout)
+            if feed.loadedQuery != search {
+                if failed { failure } else { ProgressView() }
+                Spacer()
+            } else if feed.scenes.isEmpty {
+                ContentUnavailableView.search(text: search)
+            } else {
+                GeometryReader { area in
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVStack(spacing: 0) {
+                                if search.isEmpty { earlier }
+                                ForEach(feed.scenes, id: \.turn) { scene in
+                                    row(scene)
+                                }
+                                if !search.isEmpty { earlier }
+                            }.scrollTargetLayout().padding(.horizontal, 20)
+                            // Short recaps need room below them to keep the old first row in place.
+                            if feed.boundary != nil {
+                                let height = recentHeights.values.reduce(0, +)
+                                Color.clear.frame(height: max(0, area.size.height - height - markerHeight))
+                            }
+                        }
+                        .scrollPosition(id: $feed.anchor, anchor: .top)
+                        .scrollDismissesKeyboard(.interactively)
+                        .onChange(of: feed.boundary) { _, turn in
+                            if let turn { proxy.scrollTo(turn, anchor: .top) }
                         }
                     }
-                } header: {
-                    Text("現在　\(turnLabel(story.turnCount))")
-                }
-                if busy {
-                    ProgressView().frame(maxWidth: .infinity)
-                } else if failed {
-                    Text("履歴を読み込めませんでした。閉じてもう一度お試しください。")
-                } else if scenes.isEmpty {
-                    ContentUnavailableView.search(text: query)
-                } else if let more {
-                    Button("さらに前の場面を読む") {
-                        Task { await load(through: more, search: query, append: true) }
-                    }
                 }
             }
-            .scrollContentBackground(.hidden).background(Color.paper)
-            .navigationTitle("物語の履歴")
-            .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always),
-                        prompt: "台詞・行動・要約を検索")
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
-                ToolbarItem(placement: .primaryAction) { NavigationLink("冒頭", value: UInt32(0)) }
+        }
+        .task(id: search) {
+            failed = false
+            guard feed.loadedQuery != search else { return }
+            let term = search
+            if !term.isEmpty {
+                do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             }
-            .navigationDestination(for: UInt32.self) { turn in
-                SceneReader(book: book, local: local, story: story, turn: turn)
-            }
-            .task(id: query) {
-                scenes = []
-                failed = false
-                busy = true
-                if !query.isEmpty {
-                    do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
-                }
-                await load(through: story.turnCount, search: query, append: false)
-            }
-        }.readingAppearance()
+            await load(term, through: nil)
+        }
     }
 
-    private func load(through: UInt32, search: String, append: Bool) async {
-        busy = true
-        do {
-            let page = try await local.history(book.story ?? story, through: through, query: search)
-            guard !Task.isCancelled, query == search else { return }
-            if append { scenes.append(contentsOf: page) } else { scenes = page }
-            if page.count == 30, let last = page.last, last.turn > 0 {
-                more = last.turn - 1
-            } else { more = nil }
-        } catch {
-            guard !Task.isCancelled, query == search else { return }
-            failed = true
+    private func row(_ scene: HistoryScene) -> some View {
+        VStack(spacing: 0) {
+            if feed.boundary == scene.turn {
+                Label("以前の場面を上に追加しました", systemImage: "arrow.up")
+                    .font(.footnote).foregroundStyle(Color.pine).frame(minHeight: markerHeight)
+            }
+            NavigationLink(value: JournalRoute.scene(scene.turn)) {
+                HStack(spacing: 12) {
+                    HistoryRow(scene: scene, query: search)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 8).contentShape(Rectangle())
+                .overlay(alignment: .bottom) { Color.secondary.opacity(0.2).frame(height: 0.5) }
+            }
+            .buttonStyle(.plain)
+            .onGeometryChange(for: CGFloat.self, of: { $0.size.height }) { height in
+                if search.isEmpty && Int(story.turnCount) - Int(scene.turn) < HistoryFeed.recentCount {
+                    recentHeights[scene.turn] = height
+                }
+            }
+        }.id(scene.turn)
+    }
+
+    @ViewBuilder private var earlier: some View {
+        if failed { failure }
+        else if let more = feed.more {
+            Button {
+                loadingMore = true
+                let term = search
+                Task {
+                    await load(term, through: more)
+                    loadingMore = false
+                }
+            } label: {
+                Label(search.isEmpty ? "さらに前の場面を読む" : "以前の検索結果を表示",
+                      systemImage: search.isEmpty ? "chevron.up" : "chevron.down")
+                    .font(.subheadline).frame(minHeight: markerHeight)
+            }.disabled(loadingMore)
         }
-        busy = false
+    }
+
+    private var failure: some View {
+        Text("履歴を読み込めませんでした。もう一度開いてください。")
+            .font(.callout).foregroundStyle(Color.warningText).padding()
+    }
+
+    private func load(_ term: String, through: UInt32?) async {
+        do {
+            let page = try await local.history(story, through: through ?? story.turnCount, query: term)
+            try Task.checkCancellation()
+            feed.receive(page, search: term, through: through)
+        } catch {
+            if !Task.isCancelled && search == term { failed = true }
+        }
     }
 }
 
@@ -98,7 +179,8 @@ struct HistoryRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(turnLabel(scene.turn)).font(.caption.bold()).foregroundStyle(Color.pine)
-            Text(snippet).lineLimit(3).lineSpacing(4)
+            Text(snippet).lineLimit(query.isEmpty ? nil : 3).lineSpacing(4)
+                .fixedSize(horizontal: false, vertical: true)
         }.padding(.vertical, 5)
     }
 }
@@ -108,7 +190,6 @@ struct SceneReader: View {
     let local: LocalStory
     let story: StorySnapshot
     @State var turn: UInt32
-    var allowJournal = true
     @State private var scene: HistoryScene?
     @State private var archive: SceneRecord?
     @State private var cast = SceneCast()
@@ -125,7 +206,9 @@ struct SceneReader: View {
                     DisclosureGroup("この場面の要約") {
                         Text(scene.recap).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }
-                    if allowJournal { JournalButton(book: book, turn: turn) }
+                    NavigationLink(value: JournalRoute.record(turn)) {
+                        Label("軌跡に残す", systemImage: "pin")
+                    }
                     Button("この場面の記録", systemImage: "book.closed") {
                         Task {
                             do { archive = try await local.archive(book.story ?? story, turn: turn) }

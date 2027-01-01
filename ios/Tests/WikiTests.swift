@@ -331,8 +331,10 @@ final class WikiTests: XCTestCase {
         renamed.pages[1].title = "旧門"
         let edited = try await local.save(state, world: renamed)
         let links = try await local.termLinks(edited)
-        let recap = try await local.recentScenes(edited)
-        XCTAssertEqual(recap.map(\.turn), [0])
+        var feed = HistoryFeed()
+        feed.receive(try await local.history(edited, through: 0), search: "", through: nil)
+        XCTAssertEqual(feed.scenes.map(\.turn), [0])
+        XCTAssertNil(feed.more)
         XCTAssertEqual(links.lines[-1]?.runs.compactMap { $0.link?.path }, ["/0/" + renamed.pages[1].id])
     }
 
@@ -346,8 +348,36 @@ final class WikiTests: XCTestCase {
         let state = try await longStory(local, turns: 35)
         XCTAssertEqual(state.turnCount, 35)
         XCTAssertEqual(state.messages.count, 40)
-        let recent = try await local.recentScenes(state)
-        XCTAssertEqual(recent.map(\.turn), [31, 32, 33, 34, 35])
+        var feed = HistoryFeed()
+        feed.receive(try await local.history(state, through: 35), search: "", through: nil)
+        XCTAssertEqual(feed.scenes.map(\.turn), [31, 32, 33, 34, 35])
+        feed.anchor = 31
+        XCTAssertEqual(feed.more, 30)
+        let earlier = try await local.history(state, through: 30)
+        feed.receive(earlier, search: "", through: 30)
+        feed.receive(earlier, search: "", through: 30)
+        XCTAssertEqual(feed.more, 0)
+        XCTAssertEqual(feed.boundary, 31)
+        feed.receive(try await local.history(state, through: 0), search: "", through: 0)
+        XCTAssertEqual(feed.scenes.map(\.turn), Array(UInt32(0)...35))
+        XCTAssertEqual(feed.anchor, 31)
+        XCTAssertEqual(feed.boundary, 1)
+        XCTAssertNil(feed.more)
+        feed.query = "。"
+        feed.receive(try await local.history(state, through: 35, query: "。"), search: "。", through: nil)
+        XCTAssertNil(feed.boundary)
+        let cursor = try XCTUnwrap(feed.more)
+        feed.receive(try await local.history(state, through: cursor, query: "。"), search: "。", through: cursor)
+        XCTAssertEqual(feed.scenes.map(\.turn), Array((UInt32(0)...35).reversed()))
+        XCTAssertNil(feed.more)
+        for term in ["門の外", "会う約束", "鐘が三度"] {
+            feed.query = term
+            feed.receive(try await local.history(state, through: 35, query: term), search: term, through: nil)
+            XCTAssertTrue(feed.scenes.contains { $0.turn == 1 })
+            XCTAssertNil(feed.anchor)
+        }
+        feed.receive(earlier, search: "", through: nil)
+        XCTAssertEqual(feed.scenes.map(\.turn), [1])
         let linked = try await local.termLinks(state)
         XCTAssertNil(linked.lines[-1])
         XCTAssertEqual(linked.lines[1]?.runs.compactMap { $0.link?.pathComponents[1] }, ["16"])
@@ -388,6 +418,8 @@ final class WikiTests: XCTestCase {
         let saved = try await local.saveJournal(state, journal: journal)
         let reopened = try await local.journal(saved)
         XCTAssertEqual(reopened.latest, [update])
+        XCTAssertTrue(reopened.latest(through: 0).isEmpty)
+        XCTAssertEqual(reopened.latest(through: 2).first?.status, .open)
         XCTAssertEqual(reopened.steps.count, 2)
         let next = try await local.prepare(saved, text: "進む")
         XCTAssertFalse(next.request().input[0].content.contains(update.note))
@@ -484,6 +516,10 @@ final class WikiTests: XCTestCase {
         let milestones = try await walk.load(player: walkWorld.player, person: friend.id)
         let profile = NavigationStack { WikiArticle(world: walkWorld, page: friend, memories: walk) { _ in } }.readingAppearance()
         let historyList = SharedHistoryList(history: walk, person: friend, clock: walkWorld.timeline, moments: milestones)
+        let trailDB = LocalStory(subject: "trail-preview", root: root)
+        let trailBook = Book(defaults: defaults)
+        trailBook.local = trailDB
+        trailBook.display(try await longStory(trailDB, turns: 9))
         let screens: [(String, AnyView)] = [
             ("friend", AnyView(profile)),
             ("moments", AnyView(historyList)),
@@ -493,8 +529,8 @@ final class WikiTests: XCTestCase {
             ("narration", AnyView(StoryPanel(book: book, panel: .narration))),
             ("narration-dark", AnyView(StoryPanel(book: journalBook, panel: .narration))),
             ("alignment-dark", AnyView(alignment)),
-            ("journal", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil))),
-            ("journal-pins", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil, tab: .pins))),
+            ("journal", AnyView(JournalView(book: journalBook, local: journalLocal, tab: .threads))),
+            ("journal-pins", AnyView(JournalView(book: journalBook, local: journalLocal, tab: .pins))),
             ("subtle", AnyView(preview)),
             ("subtle-dark", AnyView(preview)),
             ("standard", AnyView(preview)),
@@ -520,8 +556,10 @@ final class WikiTests: XCTestCase {
             ("reading-dark", AnyView(transcript)),
             ("index-dark", AnyView(WikiBrowser(book: book))),
             ("progress", AnyView(GenerationProgress(book: book).tint(.pine).background(Color.paper))),
-            ("recap", AnyView(RecapSheet(book: book, local: local, story: story))),
-            ("history", AnyView(HistoryView(book: book, local: local, story: story))),
+            ("history", AnyView(JournalView(book: trailBook, local: trailDB))),
+            ("history-dark", AnyView(JournalView(book: trailBook, local: trailDB))),
+            ("history-search", AnyView(JournalView(book: trailBook, local: trailDB, history: HistoryFeed(query: "鐘が三度")))),
+            ("record", AnyView(JournalView(book: journalBook, local: journalLocal, path: [.record(journalState.turnCount)]))),
             ("index", AnyView(WikiBrowser(book: book))),
             ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
             ("time", AnyView(TimelineEditor(timeline: .constant(world.timeline)))),
@@ -566,7 +604,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if ["friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if ["friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }

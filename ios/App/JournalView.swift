@@ -1,28 +1,7 @@
 import SwiftUI
 
-struct JournalButton: View {
-    @ObservedObject var book: Book
-    var turn: UInt32? = nil
-    @State private var showing = false
-
-    var body: some View {
-        Button {
-            book.draftCursor.finishTyping()
-            showing = true
-        } label: {
-            Label(turn == nil ? "物語の手帳" : "手帳に残す", systemImage: turn == nil ? "books.vertical" : "pin")
-        }
-        .disabled(book.busy || book.local == nil)
-        .sheet(isPresented: $showing) {
-            if let local = book.local {
-                JournalView(book: book, local: local, source: turn)
-            }
-        }
-    }
-}
-
 enum JournalTab: String, CaseIterable {
-    case unresolved = "未解決", resolved = "解決済み", pins = "ピン留め"
+    case history = "履歴", threads = "約束・手がかり", pins = "ピン留め"
 }
 
 extension JournalStatus {
@@ -41,9 +20,11 @@ extension JournalKind {
 }
 
 extension StoryJournal {
-    var latest: [JournalStep] {
+    var latest: [JournalStep] { latest(through: .max) }
+
+    func latest(through turn: UInt32) -> [JournalStep] {
         var seen = Set<String>()
-        return steps.reversed().filter { seen.insert($0.thread).inserted }
+        return steps.reversed().filter { $0.turn <= turn && seen.insert($0.thread).inserted }
     }
 
     func contains(_ pin: ScenePin) -> Bool {
@@ -65,7 +46,8 @@ private struct StepDraft: Identifiable {
     }
 }
 
-private enum JournalRoute: Hashable {
+enum JournalRoute: Hashable {
+    case record(UInt32)
     case pin(UInt32)
     case timeline(String)
     case scene(UInt32)
@@ -74,8 +56,10 @@ private enum JournalRoute: Hashable {
 struct JournalView: View {
     @ObservedObject var book: Book
     let local: LocalStory
-    let source: UInt32?
-    @State var tab = JournalTab.unresolved
+    @State var path: [JournalRoute] = []
+    @State var tab = JournalTab.history
+    @State var history = HistoryFeed()
+    @State private var resolved = false
     @State private var journal = StoryJournal(pins: [], steps: [])
     @State private var revision: String?
     @State private var edit: StepDraft?
@@ -83,54 +67,47 @@ struct JournalView: View {
     @State private var error = ""
     @Environment(\.dismiss) private var dismiss
 
-    private var turn: UInt32 { source ?? book.story?.turnCount ?? 0 }
+    private var turn: UInt32 { book.story?.turnCount ?? 0 }
     private var entries: [JournalStep] {
-        journal.latest.filter { ($0.status == .open) == (tab == .unresolved) }
+        journal.latest.filter { ($0.status != .open) == resolved }
     }
 
     var body: some View {
-        NavigationStack {
-            List {
+        NavigationStack(path: $path) {
+            VStack(spacing: 0) {
+                Picker("軌跡の表示", selection: $tab) {
+                    ForEach(JournalTab.allCases, id: \.self) { value in
+                        Text(value.rawValue).tag(value)
+                    }
+                }.pickerStyle(.segmented).padding(.horizontal).padding(.vertical, 8)
                 if revision == nil {
-                    if error.isEmpty { ProgressView("手帳を開いています") }
+                    ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if tab == .history, let story = book.story {
+                    HistoryView(local: local, story: story, feed: $history)
                 } else {
-                    Section {
-                        NavigationLink(value: JournalRoute.pin(turn)) {
-                            Label("場面・台詞をピン留め", systemImage: "pin")
-                        }
-                        Button { edit = StepDraft(turn: turn) } label: {
-                            Label("約束・手がかりを追加", systemImage: "plus")
-                        }
-                    } header: {
-                        Text("\(turnLabel(turn)) から記録")
-                    } footer: {
-                        Text("続報は下の項目を開いて追記できます。手帳はこの世界のセーブと一緒に保存されます。")
-                    }
-                    Section {
-                        Picker("表示する記録", selection: $tab) {
-                            ForEach(JournalTab.allCases, id: \.self) { value in
-                                Text(value.rawValue).tag(value)
-                            }
-                        }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
-                    }
-                    if tab == .pins { pins } else { threads }
+                    List {
+                        if tab == .pins { pins }
+                        else { threads }
+                    }.scrollContentBackground(.hidden)
                 }
             }
-            .scrollContentBackground(.hidden).background(Color.paper)
-            .navigationTitle("物語の手帳")
+            .background(Color.paper)
+            .navigationTitle("軌跡")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
             }
             .navigationDestination(for: JournalRoute.self) { route in
                 switch route {
+                case .record(let turn):
+                    record(turn)
                 case .pin(let turn):
                     PinPicker(book: book, local: local, turn: turn, journal: $journal, change: toggle)
                 case .timeline(let id):
                     timeline(id)
                 case .scene(let turn):
                     if let story = book.story {
-                        SceneReader(book: book, local: local, story: story, turn: turn, allowJournal: false)
+                        SceneReader(book: book, local: local, story: story, turn: turn)
                     }
                 }
             }
@@ -141,7 +118,7 @@ struct JournalView: View {
         .sheet(item: $edit) { draft in
             StepEditor(draft: draft, saving: saving, error: error, apply: apply)
         }
-        .alert("手帳を更新できませんでした", isPresented: Binding(
+        .alert("軌跡を更新できませんでした", isPresented: Binding(
             get: { edit == nil && !error.isEmpty }, set: { if !$0 { error = "" } }
         )) { Button("閉じる") { if revision == nil { dismiss() } } } message: { Text(error) }
         .task {
@@ -154,10 +131,58 @@ struct JournalView: View {
         .readingAppearance()
     }
 
-    private var threads: some View {
+    private func record(_ turn: UInt32) -> some View {
+        let previous = journal.latest(through: turn)
+        return List {
+            if revision == nil { ProgressView() }
+            else {
+                Section {
+                    pinLink(turn)
+                    addButton(turn)
+                } footer: {
+                    Text("この場面に紐づけて記録します。軌跡は世界ごとに保存されます。")
+                }
+                if !previous.isEmpty {
+                    Section("追記・解決する記録を選択") {
+                        ForEach(previous, id: \.thread) { step in
+                            Button { edit = StepDraft(turn: turn, from: step) } label: {
+                                StepSummary(step: step).foregroundStyle(.primary)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .scrollContentBackground(.hidden).background(Color.paper)
+        .navigationTitle("\(turnLabel(turn))から記録").navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .confirmationAction) { Button("閉じる") { dismiss() } }
+        }
+    }
+
+    private func pinLink(_ turn: UInt32) -> some View {
+        NavigationLink(value: JournalRoute.pin(turn)) {
+            Label("場面・台詞をピン留め", systemImage: "pin")
+        }
+    }
+
+    private func addButton(_ turn: UInt32) -> some View {
+        Button { edit = StepDraft(turn: turn) } label: {
+            Label("約束・手がかりを追加", systemImage: "plus")
+        }
+    }
+
+    @ViewBuilder private var threads: some View {
         Section {
+            addButton(turn)
+        } header: { Text("\(turnLabel(turn))から記録") }
+        Section {
+            Picker("状態", selection: $resolved) {
+                Text("未解決").tag(false)
+                Text("解決済み").tag(true)
+            }.pickerStyle(.segmented).listRowInsets(EdgeInsets()).listRowBackground(Color.clear)
             if entries.isEmpty {
-                Text(tab == .unresolved ? "未解決の記録はありません。" : "解決・取り消しの記録はありません。")
+                Text(!resolved ? "未解決の記録はありません。" : "解決・取り消しの記録はありません。")
                     .foregroundStyle(.secondary)
             }
             ForEach(entries, id: \.thread) { step in
@@ -165,14 +190,13 @@ struct JournalView: View {
                     StepSummary(step: step)
                 }
             }
-        } header: {
-            Text("約束・手がかり")
         } footer: {
             Text("自分で残した記録だけが表示されます。このメモはAIに送信しません。")
         }
     }
 
-    private var pins: some View {
+    @ViewBuilder private var pins: some View {
+        Section { pinLink(turn) } header: { Text("\(turnLabel(turn))から記録") }
         Section {
             if journal.pins.isEmpty { Text("まだピン留めしていません。").foregroundStyle(.secondary) }
             ForEach(journal.pins.reversed(), id: \.self) { pin in
@@ -198,10 +222,7 @@ struct JournalView: View {
             if !indices.isEmpty {
                 Section {
                     Button {
-                        let prior = indices.last { journal.steps[$0].turn <= turn }
-                        var draft = StepDraft(turn: turn, from: prior.map { journal.steps[$0] })
-                        draft.step.thread = id
-                        edit = draft
+                        if let last = indices.last { edit = StepDraft(turn: turn, from: journal.steps[last]) }
                     } label: {
                         Label("\(turnLabel(turn)) から追記・解決", systemImage: "plus.circle")
                     }
@@ -228,20 +249,20 @@ struct JournalView: View {
             if delete { next.steps.remove(at: i) } else { next.steps[i] = draft.step }
         } else { next.steps.append(draft.step) }
         let latest = next.steps.filter { $0.thread == draft.step.thread }.sorted { $0.turn < $1.turn }.last
-        save(next, tab: latest?.status == .open ? .unresolved : .resolved)
+        save(next, threadStatus: latest?.status)
     }
 
     private func toggle(_ pin: ScenePin) {
         var next = journal
         if next.contains(pin) { next.pins.removeAll { $0.turn == pin.turn && $0.line == pin.line } }
         else { next.pins.append(pin) }
-        save(next, tab: .pins)
+        save(next)
     }
 
-    private func save(_ value: StoryJournal, tab: JournalTab) {
+    private func save(_ value: StoryJournal, threadStatus: JournalStatus? = nil) {
         guard !saving else { return }
         guard let state = book.story, state.revision == revision else {
-            error = "物語が変更されました。手帳を開き直してください。"
+            error = "物語が変更されました。軌跡を開き直してください。"
             return
         }
         saving = true
@@ -254,7 +275,7 @@ struct JournalView: View {
                 revision = saved.revision
                 journal = value
                 journal.steps.sort { $0.turn < $1.turn }
-                self.tab = tab
+                if let threadStatus { resolved = threadStatus != .open }
                 edit = nil
             } catch { self.error = "保存できませんでした。内容を確認してもう一度お試しください。" }
         }
@@ -368,7 +389,7 @@ private struct StepEditor: View {
                 }
             }
             .scrollContentBackground(.hidden).background(Color.paper)
-            .navigationTitle(draft.index == nil ? "手帳に残す" : "記録を編集")
+            .navigationTitle(draft.index == nil ? "軌跡に残す" : "記録を編集")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("キャンセル") { dismiss() } }
