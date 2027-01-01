@@ -105,6 +105,14 @@ pub(crate) fn context(
 }
 
 impl SecretPatch {
+    pub fn record_event(&mut self, id: u32, at: &str, fact: String, tags: Vec<String>) {
+        self.facts.push(Fact {
+            topic: format!("予約{id}/{at}"),
+            fact,
+            tags,
+        });
+    }
+
     pub fn save(
         self,
         db: &Connection,
@@ -113,7 +121,7 @@ impl SecretPatch {
         turn: u32,
         public: [&str; 3],
     ) -> Result<Vec<String>> {
-        if self.facts.len() > 6 || self.reveals.len() > 6 {
+        if self.reveals.len() > 6 {
             return Err(StoryError::InvalidRecord);
         }
         let mut existing: HashMap<_, _> = events(db, book, turn)?

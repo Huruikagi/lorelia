@@ -311,6 +311,59 @@ final class WikiTests: XCTestCase {
         return state
     }
 
+    func testScheduledArrivalKeepsDraftAndTimeOnFailure() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "arrival", root: root)
+        let empty = try await local.load()
+        var world = try sample()
+        var friend = world.pages[0]
+        friend.id = UUID().uuidString
+        friend.title = "ルカ"
+        world.replacePage(friend)
+        let initial = try await local.save(empty, world: world)
+        let opening = try await local.prepare(initial)
+        let text = """
+        ルカは出かけた。
+        【記録】
+        {"at":"0042-03-31 10:00","summary":"北門","entries":[],"rules":[],
+         "events":[{"what":"伝令が到着する","at":"0042-03-31 18:00","who":["ルカ"]}],
+         "away":[{"person":"ルカ","place":"港","goal":"荷物の調査","progress":"商人を発見した"}]}
+        """
+        XCTAssertEqual(visibleScene(text: text), "ルカは出かけた。")
+        let state = try await local.finish(opening, stream: StoryStream(text: text, completed: true))
+        let suggestions = try await local.suggestions(state)
+        let turn = try await local.prepare(state, text: "明日まで待つ")
+        for phrase in ["伝令が到着する", "商人を発見した"] {
+            XCTAssertTrue(turn.request().input[0].content.contains(phrase))
+            XCTAssertFalse(suggestions.input[0].content.contains(phrase))
+        }
+        let missed = """
+        翌朝になった。
+        【記録】
+        {"at":"0042-04-01 07:00","summary":"北門","entries":[],"rules":[]}
+        """
+        do {
+            _ = try await local.finish(turn, stream: StoryStream(text: missed, completed: true))
+            XCTFail("Skipped an appointment")
+        } catch StoryError.TimelineMismatch {}
+        let unchanged = try await local.load()
+        XCTAssertEqual(unchanged.revision, state.revision)
+        let fixed = """
+        ルカと伝令が来た。
+        【記録】
+        {"at":"0042-03-31 18:00","summary":"北門","entries":[],"rules":[],
+         "happened":[{"id":1,"evidence":"伝令が来た","stop":true}],"returned":["ルカ"]}
+        """
+        let end = try await local.finish(turn, stream: StoryStream(text: fixed, completed: true))
+        XCTAssertEqual(end.turnCount, 1)
+        XCTAssertEqual(end.world?.timeline.at, "0042-03-31 18:00")
+        let next = try await local.prepare(end, text: "話を聞く")
+        XCTAssertFalse(next.request().input[0].content.contains("伝令が到着する"))
+        let rewrite = try await local.prepare(end, rewrite: true)
+        XCTAssertTrue(rewrite.request().input[0].content.contains("商人を発見した"))
+    }
+
     func testTermLinksRespectOverlapsAmbiguityAndOriginalText() throws {
         let world = try sample()
         var guardPage = world.pages[1]

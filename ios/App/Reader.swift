@@ -104,7 +104,7 @@ struct Reader: View {
                 }
                 options
             } else {
-                Text("0.18.0").font(.caption.monospaced()).foregroundStyle(.secondary)
+                Text("0.19.0").font(.caption.monospaced()).foregroundStyle(.secondary)
                 Button { book.panel = .display } label: {
                     Image(systemName: "textformat.size").frame(width: 44, height: 44)
                 }.accessibilityLabel("表示設定").disabled(book.busy)
@@ -182,7 +182,7 @@ struct GenerationControls: View {
             Text("ChatGPTプラン").foregroundStyle(.secondary)
         }.font(.caption)
         if !book.consent {
-            Toggle("生成時に入力、設定、会話の原文・要約と演技指示、演出リクエストをOpenAIに送ります。本編でAIが追加検索した場合、該当箇所を添えてもう1回生成します。利用枠と、設定によっては追加クレジットを消費することに同意します。", isOn: $book.consent)
+            Toggle("生成時に入力、設定、会話の原文・要約、物語の非公開記録、演技指示、演出リクエストをOpenAIに送ります。本編で追加検索や作中時間の再確認が必要な場合、最大あと1回生成します。利用枠と、設定によっては追加クレジットを消費することに同意します。", isOn: $book.consent)
                 .font(.footnote)
         }
     }

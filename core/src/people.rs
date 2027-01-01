@@ -16,6 +16,7 @@ pub(crate) const GUIDE: &str = r#"
 
 #[derive(Default)]
 pub(crate) struct SceneNotes {
+    pub agenda: crate::agenda::Patch,
     pub secrets: crate::secrets::SecretPatch,
     pub knowledge: Value,
     pub milestones: Value,
@@ -49,7 +50,7 @@ pub struct SharedMoment {
     pub relation: String,
 }
 
-fn person<'a>(world: &'a World, key: &str) -> Option<&'a str> {
+pub(crate) fn person<'a>(world: &'a World, key: &str) -> Option<&'a str> {
     let page = if let Some(p) = world.pages.iter().find(|p| p.id == key) {
         p
     } else {
@@ -66,7 +67,7 @@ fn person<'a>(world: &'a World, key: &str) -> Option<&'a str> {
     (page.category == PERSON && page.id != world.player).then_some(&page.id)
 }
 
-fn valid(text: &str, limit: usize) -> bool {
+pub(crate) fn valid(text: &str, limit: usize) -> bool {
     !text.trim().is_empty() && text.trim() == text && text.chars().count() <= limit
 }
 
@@ -89,7 +90,11 @@ impl SceneNotes {
         world: &World,
         public: [&str; 3],
     ) -> Result<()> {
-        let private = self.secrets.save(db, book, scene, turn, public)?;
+        let mut secrets = self.secrets;
+        let mut private = self
+            .agenda
+            .save(db, book, scene, world, public, &mut secrets)?;
+        private.extend(secrets.save(db, book, scene, turn, public)?);
         let supported = |id: &str, evidence: &str| {
             valid(evidence, 160)
                 && public[0].contains(evidence)

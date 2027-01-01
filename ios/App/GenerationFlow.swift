@@ -141,7 +141,8 @@ extension Book {
             }
             let request = directed(turn.request())
             var response = try await self.generate(request, showText: true)
-            if response.text.trimmed.hasPrefix("【検索】") {
+            let searched = response.text.trimmed.hasPrefix("【検索】")
+            if searched {
                 let searchMetrics = self.metrics
                 self.generating = true
                 self.stage = "過去の場面と設定を検索中"
@@ -157,7 +158,28 @@ extension Book {
                 return
             }
             self.stage = "物語を保存中"
-            let saved = try await local.finish(turn, stream: response)
+            let saved: StorySnapshot
+            do {
+                saved = try await local.finish(turn, stream: response)
+            } catch StoryError.TimelineMismatch where !searched {
+                // A rejected transaction left the original turn intact. Share
+                // the one follow-up budget with lookup and discard the draft.
+                self.pending = ""
+                self.generating = true
+                self.stage = "作中の時間を確認して再生成中"
+                let priorMetrics = self.metrics
+                var retry = request
+                retry.instructions += "\n作中日時と記録が合わなかったため、検索せず最初から描き直します。予約を時刻順に見直し、末尾atまでの全件だけをhappenedに入れ、別行動の関係者も更新します。応答が必要ならそこで止め、未公開の内容を伏せます。"
+                let corrected = try await self.generate(retry, showText: true)
+                self.metrics = "初回の応答\n" + priorMetrics + "\n\n時間を確認した応答\n" + self.metrics
+                if mismatch == .ask, request.input.count > 1,
+                   let clarification = Self.clarification(visibleScene(text: corrected.text)) {
+                    self.question = clarification
+                    return
+                }
+                self.stage = "物語を保存中"
+                saved = try await local.finish(turn, stream: corrected)
+            }
             self.endInput(committed: true)
             self.updateStory(saved)
             if opening && !rewrite { self.draft = "" }

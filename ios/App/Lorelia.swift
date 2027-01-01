@@ -229,6 +229,7 @@ final class Book: ObservableObject {
                 }
                 else if let storage = error as? StoryError {
                     switch storage {
+                    case .TimelineMismatch: self.error = "作中の時間と出来事が一致しなかったため、保存していません。もう一度生成してください。"
                     case .InvalidRecord: self.error = "場面の記録を読み取れませんでした。本文と設定は保存していません。もう一度生成してください。"
                     case .InvalidSuggestions: self.error = "候補を読み取れませんでした。下書きはそのままです。"
                     case .WrongStage: self.error = "この操作は今の場面では使えません。"

@@ -27,6 +27,16 @@ struct Entry {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Changes {
+    #[serde(default)]
+    events: Vec<crate::agenda::Event>,
+    #[serde(default)]
+    cancel: Vec<u32>,
+    #[serde(default)]
+    happened: Vec<crate::agenda::Outcome>,
+    #[serde(default)]
+    away: Vec<crate::agenda::Activity>,
+    #[serde(default)]
+    returned: Vec<String>,
     at: String,
     summary: String,
     #[serde(default)]
@@ -192,6 +202,7 @@ impl SceneRecord {
         if changes.at.is_empty()
             || changes.at < before.timeline.at
             || changes.entries.len() > 64
+            || changes.secrets.len() > 6
             || changes.summary.trim().is_empty()
         {
             return Err(StoryError::InvalidRecord);
@@ -236,6 +247,13 @@ impl SceneRecord {
             },
             recap,
             crate::people::SceneNotes {
+                agenda: crate::agenda::Patch {
+                    events: changes.events,
+                    cancel: changes.cancel,
+                    happened: changes.happened,
+                    away: changes.away,
+                    returned: changes.returned,
+                },
                 secrets: crate::secrets::SecretPatch {
                     facts: changes.secrets,
                     reveals: changes.reveals,

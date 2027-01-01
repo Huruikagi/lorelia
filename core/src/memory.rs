@@ -148,6 +148,13 @@ impl StoryStore {
             }
             self.current(&state.revision, |db, book| {
                 context.push_str(&crate::StoryJournal::context(db, book, state.turn_count)?);
+                context.push_str(&crate::agenda::context(
+                    db,
+                    book,
+                    state.turn_count,
+                    base,
+                    &mut related,
+                )?);
                 context.push_str(&crate::people::context(
                     db,
                     book,
@@ -170,6 +177,7 @@ impl StoryStore {
         if narrating {
             request.instructions.push_str(crate::secrets::GUIDE);
             request.instructions.push_str(crate::people::GUIDE);
+            request.instructions.push_str(crate::agenda::GUIDE);
         }
         request.instructions.push_str(EVIDENCE);
         request.instructions.push_str(GUIDE);
