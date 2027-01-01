@@ -13,9 +13,15 @@ $ErrorActionPreference = 'Stop'
 $PSNativeCommandUseErrorActionPreference = $true
 Push-Location (Join-Path $PSScriptRoot '..')
 try {
-    $options = @('-o','BatchMode=yes','-o','ConnectTimeout=8','-o','ForwardAgent=no')
+    $options = @('-o','BatchMode=yes','-o','ConnectTimeout=8','-o','ForwardAgent=no','-o','StrictHostKeyChecking=yes')
     $head = git rev-parse HEAD
     $Action = $Action.ToLowerInvariant()
+    $unlockFile = Join-Path $HOME 'Lorelia-Signing/iOS-Distribution/mac-keychain.dpapi'
+    $unlock = $Action -in @('preflight','sign','validate','upload') -and (Test-Path -LiteralPath $unlockFile)
+    if ($Action -eq 'preflight' -and $unlock) {
+        if ((git branch --show-current) -ne 'main') { throw 'Use the trusted main branch for preflight.' }
+        $Committed = $true
+    }
     if ($Action -notin @('check','preflight')) {
         if (-not $Version -or -not $Build) { throw 'Specify -Version and -Build.' }
         if ((git branch --show-current) -ne 'main' -or (git status --porcelain)) { throw 'Use a clean main branch.' }
@@ -33,7 +39,7 @@ try {
         $files = $files | Where-Object { Test-Path -LiteralPath $_ -PathType Leaf }
     }
     $source = $files | Where-Object {
-        $_ -cmatch '^(Cargo\.(toml|lock)|core/[\w./-]+\.(rs|sql|svg\.in)|ios/((App|Tests)/[\w./-]+\.swift|Background\.plist|project\.yml|icon\.swift|prepare(-core)?\.sh|mac-(check|release)\.sh|distribution\.sh|verify-build\.py|sign\.sh|upload\.sh|internal-test(\.spec)?\.mjs))$'
+        $_ -cmatch '^(Cargo\.(toml|lock)|core/[\w./-]+\.(rs|sql|svg\.in)|ios/((App|Tests)/[\w./-]+\.swift|Background\.plist|project\.yml|icon\.swift|prepare(-core)?\.sh|mac-(check|release)\.sh|distribution\.sh|(verify-build|mac-keychain)\.py|sign\.sh|upload\.sh|internal-test(\.spec)?\.mjs))$'
     }
     if ($Committed) {
         git archive --format=tar "--output=$archive" $head -- @source
@@ -68,7 +74,18 @@ if [[ -d ios/DerivedData/previews && "$PWD" == "$HOME/__WORK__" ]]; then
     rm -rf ios/Generated ios/DerivedData
 fi
 '@
-    ssh @options lorelia-ios ($command.Replace('__WORK__',$remote).Replace('__HASH__',$digest).Replace('__TASK__',$task).Replace("`r",''))
+    $remoteCommand = ($command.Replace('__WORK__',$remote).Replace('__HASH__',$digest).Replace('__TASK__',$task).Replace("`r",''))
+    if ($unlock) {
+        $secret = [Security.Cryptography.ProtectedData]::Unprotect(
+            [IO.File]::ReadAllBytes($unlockFile), $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
+        try {
+            [Convert]::ToHexString($secret) | ssh @options lorelia-ios $remoteCommand
+        } finally {
+            [Array]::Clear($secret,0,$secret.Length)
+        }
+    } else {
+        ssh @options lorelia-ios $remoteCommand
+    }
     if ($Action -in @('check','sign','validate','upload')) { Write-Host "Mac previews: $remote/previews" }
 } finally {
     Pop-Location

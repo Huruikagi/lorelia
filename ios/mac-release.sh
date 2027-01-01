@@ -25,8 +25,13 @@ check_signing() {
     [[ "$profile_id" =~ ^[A-Fa-f0-9-]{36}$ ]] || return 1
     read_profile "$profiles/$profile_id.mobileprovision"
     [[ "$uuid" == "$profile_id" ]]
-    security find-identity -v -p codesigning | grep -F 'Apple Distribution:' | grep -F "($team)" >/dev/null ||
-        { echo 'No Apple Distribution identity for the selected team' >&2; return 1; }
+    python3 mac-keychain.py bash -euo pipefail -c '
+        source ./distribution.sh
+        team=$1; uuid=$2; work=$3; build=$4
+        security find-identity -v -p codesigning | grep -F "Apple Distribution:" | grep -F "($team)" >/dev/null ||
+            { echo "No Apple Distribution identity for the selected team" >&2; exit 1; }
+        if [[ $5 != preflight ]]; then export_internal_ipa; fi
+    ' lorelia "$team" "$uuid" "$work" "$build" "$action"
 }
 
 check_api() {
@@ -43,7 +48,7 @@ case "$action" in
     preflight)
         xcodebuild -version
         xcrun --find altool
-        node --test internal-test.spec.mjs
+        node --test internal-test.spec.mjs </dev/null
         missing=0
         if [[ -f "$config/profile-uuid" ]]; then check_signing; echo 'Signing profile and identity found'
         else echo 'Local signing not configured (profile-uuid)'; missing=1; fi
@@ -61,10 +66,9 @@ esac
 if [[ "$action" != sign ]]; then check_api; fi
 case "$action" in
     sign|validate|upload)
+        # Leave the SSH input for the keychain helper and do not unlock during tests.
+        bash mac-check.sh </dev/null
         check_signing
-        # Run all local checks before signing. Do not expose API credentials to the build.
-        bash mac-check.sh
-        export_internal_ipa
         if [[ "$action" == sign ]]; then exit 0; fi
         MODE="$action" APPLE_API_KEY="$APPLE_API_KEY" APPLE_API_ISSUER="$APPLE_API_ISSUER" \
             APPLE_API_KEY_CONTENT="$(cat "$keyfile")" bash upload.sh ;;

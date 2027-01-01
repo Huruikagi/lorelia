@@ -21,7 +21,13 @@ WindowsのPowerShell 7.3以降から、SSH設定の接続名 `lorelia-ios` を�
 
 ## Macでの内部配布
 
-MacのキーチェーンにApple Distribution証明書と対応する秘密鍵を用意し、Lorelia用のApp Store Connect配布プロファイルをXcodeに登録します。SSHセッションでも署名に使えるかを確認します。Macの設定ディレクトリ `~/.config/lorelia` は本人だけがアクセスできるようにし、以下のファイルをリポジトリ外に置きます。Windows側のソース転送には含めません。
+MacのキーチェーンにApple Distribution証明書と対応する秘密鍵を用意し、Lorelia用のApp Store Connect配布プロファイルをXcodeに登録します。
+
+SSH接続時にログイン用キーチェーンがロックされる場合は、専用キーチェーン `~/.config/lorelia/signing.keychain-db` に配布用の署名IDと対応するApple中間証明書を登録します。専用キーチェーンの解除には32バイトの乱数を大文字16進数で表したパスワードを使います。Windowsでは元の32バイトをDPAPIのCurrentUserで保護し、`%USERPROFILE%\Lorelia-Signing\iOS-Distribution\mac-keychain.dpapi` に保存します。PCやWindowsユーザーを変更する際は再設定が必要です。元の証明書と秘密鍵は保管してください。
+
+`mac.ps1` は専用キーチェーンの事前確認・署名のときだけ、解除情報をSSHの標準入力で渡します。確認・署名が終わったら、キーチェーンをロックして一時的に追加した検索対象から外します。通常のテスト、配布状況の読み取り、グループへの追加では解除しません。専用キーチェーンの事前確認にはmainのHEADを使います。
+
+Macの設定ディレクトリ `~/.config/lorelia` は本人だけがアクセスできるようにし、以下のファイルをリポジトリ外に置きます。Windows側のソース転送には含めません。
 
 | ファイル名 | 内容 |
 |---|---|
