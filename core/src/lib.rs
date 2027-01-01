@@ -3,15 +3,18 @@ use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
 mod avatar;
+mod journal;
 mod memory;
 mod mob;
 mod play;
 mod record;
+mod secrets;
 mod storage;
 mod timeline;
 mod wiki;
 mod world;
 pub use avatar::*;
+pub use journal::*;
 pub use memory::*;
 pub use mob::*;
 pub use play::*;
@@ -76,6 +79,8 @@ pub struct StorySnapshot {
     pub turn_count: u32,
 }
 
+#[cfg(test)]
+mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
 #[cfg(test)]

@@ -114,9 +114,9 @@ impl StoryStore {
         pending: Arc<PendingTurn>,
         response: String,
     ) -> Result<StorySnapshot> {
-        let (reply, frame, recap) =
+        let (reply, frame, recap, secrets) =
             SceneRecord::from_response(&pending.base, &response, &pending.input.complete_sections)?;
-        self.save_scene(pending, reply, frame, recap)
+        self.save_scene(pending, reply, frame, recap, secrets)
     }
 }
 
@@ -127,6 +127,7 @@ impl StoryStore {
         reply: String,
         frame: SceneRecord,
         recap: String,
+        secrets: crate::secrets::SecretPatch,
     ) -> Result<StorySnapshot> {
         if reply.trim().is_empty() {
             return Err(StoryError::Empty);
@@ -155,6 +156,7 @@ impl StoryStore {
                 ),
             };
             if !matches!(pending.operation, Operation::Append(_)) {
+                crate::StoryJournal::discard_turn(tx, book, ordinal)?;
                 tx.execute(
                     "DELETE FROM turns WHERE book=?1 AND ordinal=?2",
                     params![book, ordinal],
@@ -165,6 +167,7 @@ impl StoryStore {
                 params![book, prompt, reply, recap],
             )?;
             let scene = tx.last_insert_rowid();
+            secrets.save(tx, book, scene, ordinal, [&reply, &recap, &world])?;
             tx.execute("INSERT INTO frames VALUES(?1,?2)", params![scene, data])?;
             tx.execute(
                 "INSERT INTO turns VALUES(?1,?2,?3)",
@@ -188,7 +191,7 @@ impl StoryStore {
             before: pending.base.clone(),
             after: pending.base.clone(),
         };
-        self.save_scene(pending, reply, frame, recap)
+        self.save_scene(pending, reply, frame, recap, Default::default())
     }
 }
 

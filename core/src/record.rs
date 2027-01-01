@@ -35,6 +35,10 @@ struct Changes {
     rules: Vec<RuleChange>,
     #[serde(default)]
     mobs: serde_json::Value,
+    #[serde(default)]
+    secrets: Vec<crate::secrets::Fact>,
+    #[serde(default)]
+    reveals: Vec<crate::secrets::Reveal>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -43,22 +47,39 @@ pub struct SceneRecord {
     pub after: World,
 }
 
+// Treat a standalone JSON object as metadata even if the model drops the marker.
+fn object_start(text: &str) -> Option<usize> {
+    let mut offset = 0;
+    for line in text.split_inclusive('\n') {
+        if line.trim_start().starts_with('{') {
+            return Some(offset);
+        }
+        offset += line.len();
+    }
+    None
+}
+
 // Never show metadata or part of the separator while the reply is streaming.
 #[uniffi::export]
 pub fn visible_scene(text: String) -> String {
-    let start = text.trim_start();
-    if start.starts_with("【検索】") || "【検索】".starts_with(start) {
-        return String::new();
-    }
-    if let Some((body, _)) = text.split_once(MARKER) {
-        return body.trim_end().into();
-    }
-    for (end, _) in MARKER.char_indices().rev() {
-        if let Some(body) = text.strip_suffix(&MARKER[..end]) {
-            return body.into();
+    let mut end = object_start(&text).unwrap_or(text.len());
+    for marker in [MARKER, "【検索】", "【秘密】", "【非公開】"] {
+        if let Some(i) = text.find(marker) {
+            end = end.min(i);
+        } else {
+            for (n, _) in marker.char_indices().rev() {
+                if text.ends_with(&marker[..n]) {
+                    end = end.min(text.len() - n);
+                    break;
+                }
+            }
         }
     }
-    text
+    if end < text.len() {
+        text[..end].trim_end().into()
+    } else {
+        text
+    }
 }
 
 fn update_section(
@@ -145,7 +166,7 @@ impl SceneRecord {
         before: &World,
         response: &str,
         complete: &HashSet<(String, String)>,
-    ) -> Result<(String, Self, String)> {
+    ) -> Result<(String, Self, String, crate::secrets::SecretPatch)> {
         if response.trim().is_empty() {
             return Err(StoryError::Empty);
         }
@@ -153,7 +174,13 @@ impl SceneRecord {
             .split_once(MARKER)
             .ok_or(StoryError::InvalidRecord)?;
         let body = body.trim();
-        if body.is_empty() || body.starts_with("【確認】") || body.starts_with("【検索】") {
+        if body.is_empty()
+            || object_start(body).is_some()
+            || body.starts_with("【確認】")
+            || body.contains("【検索】")
+            || body.contains("【秘密】")
+            || body.contains("【非公開】")
+        {
             return Err(StoryError::InvalidRecord);
         }
         let json = world::json_body(metadata).map_err(|_| StoryError::InvalidRecord)?;
@@ -204,6 +231,10 @@ impl SceneRecord {
                 after,
             },
             recap,
+            crate::secrets::SecretPatch {
+                facts: changes.secrets,
+                reveals: changes.reveals,
+            },
         ))
     }
 

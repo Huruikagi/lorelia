@@ -204,7 +204,18 @@ impl StoryStore {
             _ => return Err(StoryError::Unsupported),
         }
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS portraits (
+            "CREATE TABLE IF NOT EXISTS journals (
+                book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS saved_journals (
+                slot TEXT PRIMARY KEY REFERENCES checkpoints(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS secrets (
+                scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                topic TEXT NOT NULL, fact TEXT NOT NULL, tags TEXT NOT NULL,
+                PRIMARY KEY(scene,topic)
+            );
+            CREATE TABLE IF NOT EXISTS portraits (
             book TEXT NOT NULL REFERENCES books(id) ON DELETE CASCADE,
             id TEXT NOT NULL,
             png BLOB NOT NULL,
@@ -347,6 +358,10 @@ impl StoryStore {
                 "INSERT INTO saved_turns SELECT ?1,ordinal,scene FROM turns WHERE book=?2",
                 params![slot, state.world_id],
             )?;
+            tx.execute(
+                "INSERT INTO saved_journals SELECT ?1,data FROM journals WHERE book=?2",
+                params![slot, state.world_id],
+            )?;
             Ok(())
         })
     }
@@ -365,6 +380,11 @@ impl StoryStore {
             tx.execute(
                 "UPDATE books SET world=?1,modified=unixepoch() WHERE id=?2",
                 params![world, book],
+            )?;
+            tx.execute("DELETE FROM journals WHERE book=?1", [book])?;
+            tx.execute(
+                "INSERT INTO journals SELECT ?1,data FROM saved_journals WHERE slot=?2",
+                params![book, id],
             )?;
             tx.execute("DELETE FROM turns WHERE book=?1", [book])?;
             let restored = tx.execute(

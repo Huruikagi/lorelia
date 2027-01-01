@@ -48,7 +48,7 @@ const READ: &str =
     "SELECT ordinal,prompt,reply,recap FROM turns t JOIN scenes s ON t.scene=s.id WHERE t.book=?1";
 
 impl StoryStore {
-    fn current<T>(
+    pub(crate) fn current<T>(
         &self,
         revision: &str,
         read: impl FnOnce(&Connection, &str) -> Result<T>,
@@ -133,7 +133,35 @@ impl StoryStore {
         if state.opening.is_some() {
             context.push_str("\nこの後は直近の原文と今回の入力です。");
         }
+        // Suggestions use compose with an opening but no prompt. They must
+        // never receive private facts or narrator-only instructions.
+        let narrating = prompt.is_some() || state.opening.is_none();
+        if let Some(prompt) = prompt {
+            let mut related = format!("{prompt}\n{}", base.timeline.summary);
+            for line in state.messages.iter().rev().take(2) {
+                related.push_str(&line.content);
+            }
+            if state.turn_count == 0
+                && let Some(opening) = &state.opening
+            {
+                related.push_str(opening);
+            }
+            self.current(&state.revision, |db, book| {
+                context.push_str(&crate::StoryJournal::context(db, book, state.turn_count)?);
+                context.push_str(&crate::secrets::context(
+                    db,
+                    book,
+                    state.turn_count,
+                    &related,
+                    false,
+                )?);
+                Ok(())
+            })?;
+        }
         let mut request = world::scene(context);
+        if narrating {
+            request.instructions.push_str(crate::secrets::GUIDE);
+        }
         request.instructions.push_str(EVIDENCE);
         request.instructions.push_str(GUIDE);
         request.input.extend(input);
@@ -185,7 +213,15 @@ impl StoryStore {
         }
         let terms: Vec<_> = terms.into_iter().map(|t| t.trim().to_string()).collect();
         let found = self.current(&pending.revision, |db, book| {
-            past(db, book, last, &terms, false)
+            let mut found = past(db, book, last, &terms, false)?;
+            found.push_str(&crate::secrets::context(
+                db,
+                book,
+                last,
+                &terms.join("\n"),
+                true,
+            )?);
+            Ok(found)
         })?;
         let mut request = pending.request();
         request.instructions = request.instructions.replace(
@@ -243,7 +279,7 @@ fn excerpt(text: &str, terms: &[String], limit: usize) -> String {
     clip(text, terms, limit, false)
 }
 
-fn clip(text: &str, terms: &[String], limit: usize, performance: bool) -> String {
+pub(crate) fn clip(text: &str, terms: &[String], limit: usize, performance: bool) -> String {
     if text.chars().nth(limit).is_none() {
         return text.to_string();
     }

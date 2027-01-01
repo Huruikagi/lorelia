@@ -267,6 +267,37 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(state.revision, check.revision)
     }
 
+    private func journalFixture(_ local: LocalStory) async throws -> StorySnapshot {
+        let story = try await longStory(local, turns: 3)
+        let choices = try await local.pinChoices(story, turn: 1)
+        let pin = try XCTUnwrap(choices.last)
+        let promise = JournalStep(thread: "gate", turn: 1, kind: .promise, title: "北門で落ち合う",
+                                  partner: "門番", deadline: "次の満月", note: "鐘が三度鳴ったら", status: .open)
+        return try await local.saveJournal(story, journal: StoryJournal(pins: [pin], steps: [promise]))
+    }
+
+    func testJournalKeepsSceneAndPrivateNotesSeparate() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "journal", root: root)
+        let state = try await journalFixture(local)
+        var journal = try await local.journal(state)
+        let pin = try XCTUnwrap(journal.pins.first)
+        XCTAssertTrue(journal.contains(pin))
+        XCTAssertTrue(pin.excerpt.contains("満月の夜"))
+        var update = try XCTUnwrap(journal.latest.first)
+        update.turn = 3
+        update.note = "こっそり書いたメモ"
+        update.status = .resolved
+        journal.steps.append(update)
+        let saved = try await local.saveJournal(state, journal: journal)
+        let reopened = try await local.journal(saved)
+        XCTAssertEqual(reopened.latest, [update])
+        XCTAssertEqual(reopened.steps.count, 2)
+        let next = try await local.prepare(saved, text: "進む")
+        XCTAssertFalse(next.request().input[0].content.contains(update.note))
+    }
+
     @MainActor func testWikiScreensLayOutAtPhoneWidth() async throws {
         let book = Book()
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
@@ -331,7 +362,15 @@ final class WikiTests: XCTestCase {
         let editor = WikiEditor(book: book, page: person) { _ in }.environment(\.portraitSource, source)
         let boy = try XCTUnwrap(mobStyles().first { $0.name == "少年" })
         let preview = DialoguePreview().padding(18).background(Color.paper).readingAppearance()
+        let journalLocal = LocalStory(subject: "journal-preview", root: root)
+        let journalBook = Book()
+        journalBook.local = journalLocal
+        let journalState = try await journalFixture(journalLocal)
+        journalBook.display(journalState)
         let screens: [(String, AnyView)] = [
+            ("default", AnyView(preview)),
+            ("journal", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil))),
+            ("journal-pins", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil, tab: .pins))),
             ("subtle", AnyView(preview)),
             ("subtle-dark", AnyView(preview)),
             ("standard", AnyView(preview)),
@@ -371,10 +410,16 @@ final class WikiTests: XCTestCase {
             book.rewriteDirection = "足音が聞こえるところで止めて。"
             let dark = name.hasSuffix("-dark")
             let subtle = name.hasPrefix("subtle")
-            defaults.set(subtle, forKey: DisplayKey.subtleLinks)
-            defaults.set(!subtle, forKey: DisplayKey.speakerNames)
-            defaults.set(!subtle, forKey: DisplayKey.playerPortrait)
-            defaults.set((subtle ? (dark ? PortraitSize.large : .small) : .standard).rawValue, forKey: DisplayKey.portraitSize)
+            if subtle || name == "standard" {
+                defaults.set(subtle, forKey: DisplayKey.subtleLinks)
+                defaults.set(!subtle, forKey: DisplayKey.speakerNames)
+                defaults.set(!subtle, forKey: DisplayKey.playerPortrait)
+                defaults.set((subtle ? (dark ? PortraitSize.large : .small) : .standard).rawValue, forKey: DisplayKey.portraitSize)
+            } else {
+                for key in [DisplayKey.subtleLinks, DisplayKey.speakerNames, DisplayKey.playerPortrait, DisplayKey.portraitSize] {
+                    defaults.removeObject(forKey: key)
+                }
+            }
             defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
             defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
             defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
@@ -397,7 +442,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if subtle || name == "standard" || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if subtle || ["standard", "default", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {

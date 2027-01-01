@@ -185,11 +185,11 @@ enum TermStyle: String, CaseIterable {
 struct DialoguePreferences: DynamicProperty {
     @AppStorage(DisplayKey.portraits) var portraits = true
     @AppStorage(DisplayKey.portraitSize) var size = PortraitSize.standard
-    @AppStorage(DisplayKey.playerPortrait) var player = true
-    @AppStorage(DisplayKey.speakerNames) var names = true
+    @AppStorage(DisplayKey.playerPortrait) var player = false
+    @AppStorage(DisplayKey.speakerNames) var names = false
     // Retain the old enable switch so existing "off" preferences still work.
     @AppStorage(DisplayKey.terms) var terms = true
-    @AppStorage(DisplayKey.subtleLinks) var subtle = false
+    @AppStorage(DisplayKey.subtleLinks) var subtle = true
 
     var style: TermStyle {
         get { terms ? (subtle ? .subtle : .standard) : .off }
@@ -199,14 +199,14 @@ struct DialoguePreferences: DynamicProperty {
         }
     }
 
-    var isDefault: Bool { portraits && player && names && size == .standard && style == .standard }
+    var isDefault: Bool { portraits && !player && !names && size == .standard && style == .subtle }
 
     func reset() {
         portraits = true
-        player = true
-        names = true
+        player = false
+        names = false
         size = .standard
-        style = .standard
+        style = .subtle
     }
 }
 

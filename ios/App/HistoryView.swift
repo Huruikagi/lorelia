@@ -65,7 +65,7 @@ struct HistoryView: View {
     private func load(through: UInt32, search: String, append: Bool) async {
         busy = true
         do {
-            let page = try await local.history(story, through: through, query: search)
+            let page = try await local.history(book.story ?? story, through: through, query: search)
             guard !Task.isCancelled, query == search else { return }
             if append { scenes.append(contentsOf: page) } else { scenes = page }
             if page.count == 30, let last = page.last, last.turn > 0 {
@@ -108,6 +108,7 @@ struct SceneReader: View {
     let local: LocalStory
     let story: StorySnapshot
     @State var turn: UInt32
+    var allowJournal = true
     @State private var scene: HistoryScene?
     @State private var archive: SceneRecord?
     @State private var cast = SceneCast()
@@ -124,9 +125,10 @@ struct SceneReader: View {
                     DisclosureGroup("この場面の要約") {
                         Text(scene.recap).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }
+                    if allowJournal { JournalButton(book: book, turn: turn) }
                     Button("この場面の記録", systemImage: "book.closed") {
                         Task {
-                            do { archive = try await local.archive(story, turn: turn) }
+                            do { archive = try await local.archive(book.story ?? story, turn: turn) }
                             catch { failed = true }
                         }
                     }
@@ -150,8 +152,8 @@ struct SceneReader: View {
         .task(id: turn) {
             failed = false
             do {
-                let page = try await local.history(story, through: turn)
-                let speakers = try? await local.sceneCast(story, turn: turn)
+                let page = try await local.history(book.story ?? story, through: turn)
+                let speakers = try? await local.sceneCast(book.story ?? story, turn: turn)
                 try Task.checkCancellation()
                 cast = speakers ?? SceneCast()
                 scene = page.first

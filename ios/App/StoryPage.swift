@@ -34,14 +34,17 @@ struct StoryPage: View {
     }
 
     private func settings(_ turn: Int) -> some View {
-        Button {
-            guard let local = book.local else { return }
-            book.run("設定集を読み込み中") {
-                archive = try await local.archive(story, turn: UInt32(turn))
-            }
-        } label: {
-            Label("この場面の記録", systemImage: "book.closed").font(.caption)
-        }.disabled(book.busy)
+        HStack(spacing: 18) {
+            Button {
+                guard let local = book.local else { return }
+                book.run("設定集を読み込み中") {
+                    archive = try await local.archive(story, turn: UInt32(turn))
+                }
+            } label: {
+                Label("この場面の記録", systemImage: "book.closed")
+            }.disabled(book.busy)
+            JournalButton(book: book, turn: UInt32(turn))
+        }.font(.caption)
     }
 
     var body: some View {
@@ -113,6 +116,7 @@ struct StoryPage: View {
                         Label("応答の完了後に保存します", systemImage: "hourglass")
                             .font(.footnote).foregroundStyle(.secondary).id("end")
                     } else {
+                        JournalButton(book: book).font(.subheadline.bold())
                         if !book.metrics.isEmpty {
                             DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
                         }
@@ -157,7 +161,8 @@ struct StoryPage: View {
                 if line != nil { proxy.scrollTo("end", anchor: .bottom) }
             }
             .onChange(of: book.pending) { _, text in if !text.isEmpty { proxy.scrollTo("end", anchor: .bottom) } }
-            .onChange(of: story.revision) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: story.messages) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
+            .onChange(of: story.opening) { _, _ in proxy.scrollTo("end", anchor: .bottom) }
         }
     }
 

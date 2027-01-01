@@ -81,6 +81,19 @@ actor LocalStory {
         return try database().history(revision: state.revision, through: through, query: query)
     }
 
+    func journal(_ state: StorySnapshot) throws -> StoryJournal {
+        try database().journal(revision: state.revision)
+    }
+
+    func pinChoices(_ state: StorySnapshot, turn: UInt32) throws -> [ScenePin] {
+        try database().pinChoices(revision: state.revision, turn: turn)
+    }
+
+    func saveJournal(_ state: StorySnapshot, journal: StoryJournal) throws -> StorySnapshot {
+        try Task.checkCancellation()
+        return try database().saveJournal(revision: state.revision, journal: journal)
+    }
+
     func lookup(_ turn: PendingTurn, response: String) throws -> Generation {
         try Task.checkCancellation()
         return try database().lookup(pending: turn, response: response)
