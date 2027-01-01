@@ -121,6 +121,8 @@ extension Book {
         let opening = story.opening == nil
         let text = draft
         let preference = narration
+        let acting = self.acting
+        let mismatch = self.mismatch
         let direction = rewrite ? rewriteDirection : opening ? "" : self.direction
         guard (opening || rewrite || validTurn), direction.count <= 500 else { return }
         rewriting = rewrite
@@ -134,7 +136,7 @@ extension Book {
             }
             let turn = try await local.prepare(state, text: opening ? nil : text, rewrite: rewrite)
             func directed(_ request: Generation) -> Generation {
-                directScene(request: request, acting: self.acting, mismatch: self.mismatch,
+                directScene(request: request, acting: acting, mismatch: mismatch,
                             narration: preference, direction: direction)
             }
             let request = directed(turn.request())
@@ -149,7 +151,7 @@ extension Book {
                 response = try await self.generate(followUp, showText: true)
                 self.metrics = "検索の依頼\n" + searchMetrics + "\n\n検索後の応答\n" + self.metrics
             }
-            if self.mismatch == .ask, request.input.count > 1,
+            if mismatch == .ask, request.input.count > 1,
                let clarification = Self.clarification(visibleScene(text: response.text)) {
                 self.question = clarification
                 return
