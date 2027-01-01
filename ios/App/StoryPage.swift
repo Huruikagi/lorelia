@@ -34,8 +34,8 @@ struct StoryPage: View {
         trail = TrailStart(path: path)
     }
 
-    private func settings(_ turn: Int) -> some View {
-        HStack(spacing: 18) {
+    private func sceneLinks(_ turn: Int) -> some View {
+        HStack(spacing: 16) {
             Button {
                 guard let local = book.local else { return }
                 book.run("設定集を読み込み中") {
@@ -46,6 +46,33 @@ struct StoryPage: View {
             }.disabled(book.busy)
             Button("軌跡に残す", systemImage: "pin") { openTrail([.record(UInt32(turn))]) }
                 .disabled(book.busy || book.local == nil)
+        }
+    }
+
+    private var rewriteButton: some View {
+        Button("再生成", systemImage: "arrow.clockwise") {
+            book.draftCursor.finishTyping()
+            book.panel = .rewrite
+        }.disabled(!book.canGenerate)
+    }
+
+    private func sceneActions(_ turn: Int) -> some View {
+        Group {
+            if turn == Int(story.turnCount) {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 0) {
+                        sceneLinks(turn)
+                        Spacer(minLength: 16)
+                        rewriteButton
+                    }
+                    VStack(alignment: .leading, spacing: 12) {
+                        sceneLinks(turn)
+                        rewriteButton
+                    }
+                }
+            } else {
+                sceneLinks(turn)
+            }
         }.font(.caption)
     }
 
@@ -84,7 +111,7 @@ struct StoryPage: View {
                     if skipped == 0 {
                         VStack(alignment: .leading, spacing: 8) {
                             line(-1, opening)
-                            settings(0)
+                            sceneActions(0)
                         }.id(-1)
                     } else {
                         Button("以前の場面を軌跡で読み返す") { openTrail() }
@@ -98,7 +125,7 @@ struct StoryPage: View {
                         } else {
                             VStack(alignment: .leading, spacing: 8) {
                                 self.line(i, line.content)
-                                settings(skipped + (i+1)/2)
+                                sceneActions(skipped + (i+1)/2)
                             }.id(i)
                         }
                     }
@@ -152,23 +179,26 @@ struct StoryPage: View {
     }
 
     private var composer: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 4) {
             if !book.question.isEmpty {
                 Label(book.question, systemImage: "questionmark.bubble")
                     .font(.callout).foregroundStyle(Color.pine).lineLimit(4)
                 Text("物語は進んでいません。入力を直して送信してください。").font(.caption)
             }
-            GenerationControls(book: book)
+            if !book.consent || book.choices.isEmpty {
+                GenerationControls(book: book)
+            }
             HStack {
-                Button("軌跡", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { openTrail() }
-                    .disabled(book.busy || book.local == nil)
+                Button { openTrail() } label: {
+                    Label("軌跡", systemImage: "signpost.right").frame(minHeight: 44).contentShape(Rectangle())
+                }.disabled(book.local == nil)
+                Spacer()
+                Button { book.draftCursor.finishTyping(); book.panel = .performance } label: {
+                    Label("演技", systemImage: "theatermasks").frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityHint("台詞や心の声を書き分け、今回の演出を指定します")
                 Spacer()
                 Button { book.draftCursor.finishTyping(); book.suggest() } label: {
-                    Label("候補", systemImage: "lightbulb")
-                }.disabled(!book.canGenerate)
-                Spacer()
-                Button { book.draftCursor.finishTyping(); book.panel = .rewrite } label: {
-                    Label("再生成", systemImage: "arrow.clockwise")
+                    Label("候補", systemImage: "lightbulb").frame(minHeight: 44).contentShape(Rectangle())
                 }.disabled(!book.canGenerate)
             }.font(.subheadline)
             if !book.direction.trimmed.isEmpty && book.outgoing == nil {
@@ -183,9 +213,6 @@ struct StoryPage: View {
                 }.font(.footnote).padding(.horizontal, 4)
             }
             HStack(alignment: .bottom) {
-                Button { book.draftCursor.finishTyping(); book.panel = .performance } label: {
-                    Image(systemName: "plus.circle").font(.title2).frame(width: 34, height: 36)
-                }.accessibilityLabel("演技の書き分けと演出")
                 DraftField(text: $book.draft, cursor: book.draftCursor)
                     .frame(maxWidth: .infinity)
                     .overlay(alignment: .leading) {
@@ -201,6 +228,6 @@ struct StoryPage: View {
                     .disabled(!book.canGenerate || !book.validTurn)
             }
             DraftWarning(book: book)
-        }.padding(.horizontal, 16).padding(.vertical, 10).background(.regularMaterial).disabled(book.busy)
+        }.padding(.horizontal, 16).padding(.top, 2).padding(.bottom, 10).background(.regularMaterial).disabled(book.busy)
     }
 }

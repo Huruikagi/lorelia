@@ -520,6 +520,15 @@ final class WikiTests: XCTestCase {
         let trailBook = Book(defaults: defaults)
         trailBook.local = trailDB
         trailBook.display(try await longStory(trailDB, turns: 9))
+        let openingDB = LocalStory(subject: "opening-preview", root: root)
+        let openingBook = Book(defaults: defaults)
+        openingBook.local = openingDB
+        let first = try await longStory(openingDB, turns: 0)
+        openingBook.display(first)
+        openingBook.consent = true
+        openingBook.applyCatalog(book.choices)
+        let openingPage = StoryPage(book: openingBook, story: first, opening: try XCTUnwrap(first.opening))
+            .background(Color.paper).readingAppearance()
         let screens: [(String, AnyView)] = [
             ("friend", AnyView(profile)),
             ("moments", AnyView(historyList)),
@@ -552,6 +561,7 @@ final class WikiTests: XCTestCase {
             ("outgoing", AnyView(transcript)),
             ("settings", AnyView(settings)),
             ("settings-dark", AnyView(settings)),
+            ("reading-opening", AnyView(openingPage)),
             ("reading", AnyView(transcript)),
             ("reading-dark", AnyView(transcript)),
             ("index-dark", AnyView(WikiBrowser(book: book))),

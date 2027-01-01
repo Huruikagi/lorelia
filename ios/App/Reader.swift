@@ -127,7 +127,7 @@ struct Reader: View {
                     }.pickerStyle(.inline)
                 }
             }
-            Link("利用状況と上限を確認", destination: URL(string:"https://chatgpt.com/settings/usage")!)
+            Link("ChatGPTプランの利用状況と上限", destination: URL(string:"https://chatgpt.com/settings/usage")!)
             if book.consent { Button("送信の同意を取り消す") { book.consent = false } }
             Button("切断", systemImage: "rectangle.portrait.and.arrow.right") { disconnect = true }
             if !book.creating && book.screen == .current {
