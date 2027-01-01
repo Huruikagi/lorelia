@@ -1,8 +1,50 @@
 # iPhone実機での検証
 
-通常の「iOS checks」は署名情報を必要としない。署名・検証・内部テストへの送信は、管理者がmainから手動で開始する別のワークフローに分けている。
+通常はローカルMacで検証します。GitHub Actionsの3つのワークフローは手動実行の予備です。pushやPRでは起動しません。
 
-## 事前設定
+## 通常の検証
+
+MacにXcode 27.3、iOS 27.3のiPhone 18 Proシミュレーターを1台、rustupのstable（rustfmtとclippyを含む）を用意します。Node.js 24があると内部配布の模擬テストも実行します。実際の配布確認にはNode.jsが必要です。
+
+WindowsのPowerShell 7.3以降から、SSH設定の接続名 `lorelia-ios` を使います。初回はMacでリモートログインを有効にし、ホスト鍵を確認して `ssh -o BatchMode=yes lorelia-ios xcodebuild -version` が成功する状態にします。MacのGitHubログインは不要です。
+
+```powershell
+./ios/mac.ps1
+./ios/mac.ps1 -Committed
+./ios/mac.ps1 -Action preflight
+```
+
+- 引数なしでは未コミットの編集や未追跡のソースも含めます。`-Committed` はHEADだけを使います。転送対象はCargoファイル、Rust、SQL、SVGテンプレート、Swift、ビルド・配布スクリプト、プロジェクト設定です。新しい種類の素材を追加したら `mac.ps1` の対象を見直してください。
+- Macの `~/Library/Caches/lorelia-ios/` に実行ごとの作業場所を作り、転送後のSHA-256を照合します。Cargoのビルド結果は共有します。検証に成功するとテスト画面と起動画面が実行ログ末尾の `previews` に残ります。起動画面には既存のシミュレーターデータが映る場合があります。作業中はMacのふたを開けてLANへの接続を保ちます。
+- Macのチェックアウトではリポジトリ直下で `caffeinate -i bash ios/mac-check.sh` も使えます。画面は `ios/DerivedData/previews` に残ります。
+- `preflight` はMacの署名設定とAPIキーの配置を点検し、未設定なら停止します。Appleへの送信や署名は行いません。実際に秘密鍵を使えることは初回の署名・検証で確かめます。
+
+## Macでの内部配布
+
+MacのキーチェーンにApple Distribution証明書と対応する秘密鍵を用意し、Lorelia用のApp Store Connect配布プロファイルをXcodeに登録します。SSHセッションでも署名に使えるかを確認します。Macの設定ディレクトリ `~/.config/lorelia` は本人だけがアクセスできるようにし、以下のファイルをリポジトリ外に置きます。Windows側のソース転送には含めません。
+
+| ファイル名 | 内容 |
+|---|---|
+| `profile-uuid` | インストールした配布プロファイルのUUID。実体は `~/Library/Developer/Xcode/UserData/Provisioning Profiles/<UUID>.mobileprovision` |
+| `key-id` | App Store ConnectのチームAPI Key ID |
+| `issuer-id` | 同じチームのIssuer ID |
+| `AuthKey_<Key ID>.p8` | API秘密鍵。本人所有で権限600または400 |
+
+Windowsからの配布操作は作業ツリーに変更がなく、mainのHEADがorigin/mainと一致するときだけ実行します。すべての操作に `-Version` と `-Build` を指定します。ビルド番号はAppleで使った最新番号より大きく、過去の版も含めて重複しないものを選びます。予備のActionsは実行番号×100＋試行回数で採番するため、併用時は両方の番号を確認します。
+
+- `sign` はローカルの全検証と署名確認、`validate` はさらにAppleでの検証まで。どちらも配布しません。
+- `upload` はローカルの全検証、署名、Appleでの検証を行い、内部専用ビルドを送信します。先に `sign` や `validate` を別途実行する必要はありません。署名済みIPAは作業終了時に削除します。
+- `status` は処理済みのビルドと本人1名の内部グループを照合します。処理中や送信結果が不明な場合は、同じ番号で状態を再確認します。二重送信しないでください。
+- `distribute` は同じ版と番号のビルドを「Lorelia Internal」に追加し、`IN_BETA_TESTING` まで確認します。外部配布やストア審査には進みません。
+
+```powershell
+# $version と $build には今回のバージョンとビルド番号を指定する
+./ios/mac.ps1 -Action upload -Version $version -Build $build
+./ios/mac.ps1 -Action status -Version $version -Build $build
+./ios/mac.ps1 -Action distribute -Version $version -Build $build
+```
+
+## 予備のGitHub Actionsの事前設定
 
 1. Apple Developerで明示的なBundle ID `com.huruikagi.lorelia` を登録。利用可能な **Apple Distribution** 証明書と秘密鍵を用意し、このIDと証明書を指定した [App Store Connect用プロファイル](https://developer.apple.com/help/account/provisioning-profiles/create-an-app-store-provisioning-profile/) を作る。Macアプリ向けのDeveloper ID Applicationは使えない。
 2. [App Store ConnectでiOSのAppレコードを作成](https://developer.apple.com/help/app-store-connect/create-an-app-record/add-a-new-app/)。名前は利用可能なものを選び、同じBundle IDを指定する。登録の前に使用するチームを確認する。
@@ -19,9 +61,9 @@
 
 最後の3項目はApple側の検証時から使用。APIキーはそのチームの他のアプリにも影響し得る。用途と権限を確認し、保護された環境でだけ扱う。
 
-## 手動実行
+## 予備のGitHub Actionsの手動実行
 
-GitHub Actionsの「iOS signing and TestFlight」を選ぶ。実行前にmainのコミットとiOS checksを確認する。
+GitHub Actionsで「iOS checks」をmainから手動で開始する。同じコミットの検証に成功したら「iOS signing and TestFlight」を選ぶ。
 
 0.10.1から「iOS checks」と署名の両方で[標準の `xcode-27` ランナー](https://github.blog/changelog/2026-10-15-xcode-27-runner-image-generally-available/)を使う。iPhone向けReleaseビルドと署名済みIPAのそれぞれで、[Appleの提出要件](https://developer.apple.com/jp/app-store/submitting/)に合わせてiOS 27 SDK以降を使用し、最低対応OSがiOS 17.4のままであることを検査する。
 

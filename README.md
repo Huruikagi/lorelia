@@ -158,4 +158,5 @@ AIは必要に応じて、物語上の真相を場面と一緒に端末へ記録
 
 - Rustの安定版をrustupで用意します。WindowsではMSVCのC++ビルドツールも必要です。ルートで `cargo test --locked --lib` を実行すると、共通ロジックの保存・復元・次の送信内容を検証できます。Windowsの画面は未実装です。
 - iOS 17.4以上が対象です。Xcode 27以降のMacで `cd ios && bash prepare.sh` を実行し、生成された `Lorelia.xcodeproj` を開きます。Rust変更後も準備を再実行します。UniFFIでSwift用のコードを生成し、実機とMacのCPUに合わせたシミュレーター用の静的ライブラリを構築します。XcodeGen 2.49.1の配布物は取得時にSHA-256を確認します。
-- GitHub ActionsでWindowsのRustテスト、`xcode-27` ランナーでiPhoneシミュレーターのテスト、署名なしの実機向けビルドを行います。シミュレーターのテストで外部認証や生成は行いません。
+- 通常の検証はMacで行います。WindowsからはPowerShell 7.3以降で `./ios/mac.ps1` を実行すると、SSHの接続先 `lorelia-ios` に作業中のソースを転送します。Macのチェックアウトでは `bash ios/mac-check.sh` で実行できます。Rustの検査、iPhone 18 Pro（iOS 27.3）でのテストと画面取得、署名なしの実機向けReleaseビルドまでを確認します。シミュレーターのテストで外部認証や生成は行いません。
+- GitHub Actionsは手動実行の予備です。pushやPRで自動実行されません。[Macの準備と内部配布の手順](ios/TESTFLIGHT.md)を参照してください。
