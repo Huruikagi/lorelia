@@ -95,6 +95,20 @@ fn load(db: &Connection, book: &str, through: u32, world: &World) -> Result<Agen
     Ok(state)
 }
 
+// Never send the private agenda, its ids, or its size to the calendar.
+pub(crate) fn known_events(
+    db: &Connection,
+    book: &str,
+    world: &World,
+) -> Result<Vec<(String, String)>> {
+    Ok(load(db, book, u32::MAX, world)?
+        .events
+        .into_iter()
+        .filter(|event| event.known)
+        .map(|event| (event.at, event.what))
+        .collect())
+}
+
 pub(crate) fn context(
     db: &Connection,
     book: &str,

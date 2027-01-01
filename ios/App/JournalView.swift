@@ -47,6 +47,8 @@ private struct StepDraft: Identifiable {
 }
 
 enum JournalRoute: Hashable {
+    case calendar
+    case advance(String)
     case record(UInt32)
     case pin(UInt32)
     case timeline(String)
@@ -96,9 +98,29 @@ struct JournalView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } }
+                if book.story?.world?.timeline.at.isEmpty == false {
+                    ToolbarItem(placement: .primaryAction) {
+                        NavigationLink(value: JournalRoute.calendar) {
+                            Label("作中カレンダー", systemImage: "calendar")
+                        }
+                    }
+                }
             }
             .navigationDestination(for: JournalRoute.self) { route in
                 switch route {
+                case .calendar:
+                    if let state = book.story, let clock = state.world?.timeline {
+                        StoryCalendar(local: local, revision: state.revision, clock: clock)
+                            .toolbar {
+                                ToolbarItem(placement: .confirmationAction) {
+                                    Button("閉じる") { dismiss() }
+                                }
+                            }
+                    }
+                case .advance(let at):
+                    if let clock = book.story?.world?.timeline {
+                        TimeAdvance(book: book, clock: clock, target: at) { dismiss() }
+                    }
                 case .record(let turn):
                     record(turn)
                 case .pin(let turn):
@@ -373,7 +395,7 @@ private struct StepEditor: View {
                     TextField("相手（任意）", text: $draft.step.partner)
                     TextField("期限（任意）", text: $draft.step.deadline)
                 } header: { Text(turnLabel(draft.step.turn)) }
-                  footer: { Text("件名・相手・期限は各80字まで。") }
+                  footer: { Text("件名・相手・期限は各80字まで。期限に「42年4月3日」や「0042-04-03 18:00」のように年月日を書くと、未解決の間は作中カレンダーに表示されます。") }
                 Section {
                     Picker("状態", selection: $draft.step.status) {
                         ForEach([JournalStatus.open, .resolved, .cancelled], id: \.self) { status in

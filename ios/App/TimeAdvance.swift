@@ -19,16 +19,17 @@ struct AdvanceDraft {
     var minute: String
     var activity: String
 
-    init(clock: Timeline, draft: String) {
+    init(clock: Timeline, draft: String, target: String? = nil) {
         let command = timeCommand(at: clock.at, text: draft)
         let tomorrow = timeCommand(at: clock.at, text: "【翌朝まで】")?.target
-        let seed = command?.target ?? tomorrow ?? clock.at
+        let seed = target ?? command?.target ?? tomorrow ?? clock.at
         year = String(seed.prefix(4).drop(while: { $0 == "0" }))
         month = String(seed.dropFirst(5).prefix(2))
         day = String(seed.dropFirst(8).prefix(2))
         hour = String(seed.dropFirst(11).prefix(2))
         minute = String(seed.suffix(2))
         activity = command?.activity ?? draft
+        if target != nil { mode = .date; return }
         guard let label = command?.label else { return }
         if let condition = command?.condition {
             mode = .event
@@ -89,10 +90,13 @@ struct TimeAdvance: View {
     let clock: Timeline
     @State private var plan: AdvanceDraft
 
-    init(book: Book, clock: Timeline) {
+    private let onApply: (() -> Void)?
+
+    init(book: Book, clock: Timeline, target: String? = nil, onApply: (() -> Void)? = nil) {
         self.book = book
         self.clock = clock
-        _plan = State(initialValue: AdvanceDraft(clock: clock, draft: book.draft))
+        self.onApply = onApply
+        _plan = State(initialValue: AdvanceDraft(clock: clock, draft: book.draft, target: target))
     }
 
     private var command: TimeCommand? { timeCommand(at: clock.at, text: plan.text) }
@@ -193,7 +197,7 @@ struct TimeAdvance: View {
             ToolbarItem(placement: .confirmationAction) {
                 Button("反映") {
                     book.draft = plan.text
-                    book.panel = nil
+                    if let onApply { onApply() } else { book.panel = nil }
                 }.disabled(!valid).accessibilityLabel("入力欄に反映")
             }
         }

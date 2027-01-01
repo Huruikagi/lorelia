@@ -373,6 +373,61 @@ final class WikiTests: XCTestCase {
         return state
     }
 
+    private func calendarFixture(_ local: LocalStory) async throws -> StorySnapshot {
+        let empty = try await local.load()
+        var world = try sample()
+        world.timeline.era = "星航暦"
+        world.timeline.at = "0042-04-10 09:30"
+        let draft = try await local.save(empty, world: world)
+        let start = try await local.prepare(draft)
+        let scene = """
+        門番に、十七日の夜に会おうと誘われた。
+        【記録】
+        {"at":"0042-04-10 09:30","summary":"北門","entries":[],
+         "rules":[{"topic":"北門","previous":"夜間閉鎖","next":"終日開放","decided":"0042-04-10 09:30","starts":"0042-04-21 06:00"}],
+         "events":[{"at":"0042-04-17 19:00","what":"北門で門番と会う","known":true},{"at":"0042-04-12 19:30","what":"宿で夕食","known":true},{"at":"0042-04-13 23:00","what":"内通者の密会"}]}
+        """
+        let first = try await local.finish(start, stream: StoryStream(text: scene, completed: true))
+        let turn = try await local.prepare(first, text: "宿へ戻る。")
+        let next = try await local.finish(turn, stream: StoryStream(text: """
+        宿に戻ると、一通の手紙が届いていた。
+        【記録】
+        {"at":"0042-04-12 16:20","summary":"宿で手紙を受け取る","entries":[],"rules":[]}
+        """, completed: true))
+        let step = JournalStep(thread: "letter", turn: 1, kind: .promise, title: "手紙の返事を出す",
+                               partner: "門番", deadline: "星航暦42年4月15日", note: "", status: .open)
+        return try await local.saveJournal(next, journal: StoryJournal(pins: [], steps: [step]))
+    }
+
+    func testCalendarNavigationAndAdvanceKeepTheStoryUntouched() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "calendar", root: root)
+        let state = try await calendarFixture(local)
+        let clock = try XCTUnwrap(state.world?.timeline)
+        let day = CalendarCursor(at: clock.at)
+        XCTAssertEqual(day.date, "0042-04-12")
+        XCTAssertEqual(day.shifted(-4)?.date, "0041-12-01")
+        XCTAssertEqual(day.shifted(9)?.date, "0043-01-01")
+        XCTAssertNil(CalendarCursor(at: "0001-01-01").shifted(-1))
+        XCTAssertNil(CalendarCursor(at: "9999-12-31").shifted(1))
+        let data = try await local.calendar(revision: state.revision, year: day.year, month: day.month)
+        XCTAssertEqual(data.days, 30)
+        XCTAssertEqual(data.entries.map(\.kind), [.scene, .scene, .scheduled, .deadline, .scheduled, .rule])
+        XCTAssertEqual(data.entries.compactMap(\.turn), [0, 1])
+        let dinner = AdvanceDraft(clock: clock, draft: "", target: data.entries[2].at)
+        XCTAssertEqual(timeCommand(at: clock.at, text: dinner.text)?.target, "0042-04-12 19:30")
+        XCTAssertEqual(data.entries[3].thread, "letter")
+        XCTAssertFalse(data.entries.contains { $0.at.hasPrefix("0042-04-13") })
+        let plan = AdvanceDraft(clock: clock, draft: "【3日間】港で待つ", target: "0042-04-17 07:00")
+        XCTAssertEqual(plan.mode, .date)
+        XCTAssertEqual(plan.activity, "港で待つ")
+        XCTAssertEqual(timeCommand(at: clock.at, text: plan.text)?.target, "0042-04-17 07:00")
+        let unchanged = try await local.load()
+        XCTAssertEqual(unchanged.revision, state.revision)
+        XCTAssertEqual(unchanged.world?.timeline, clock)
+    }
+
     @MainActor func testAdvanceDraftAndWaitingUseOneTurnAndRecoverAfterCancellation() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -699,7 +754,16 @@ final class WikiTests: XCTestCase {
         let dateBook = Book(defaults: defaults)
         dateBook.display(first)
         dateBook.draft = "【42年4月3日 07:00まで】宿で旅の支度をする。"
+        let calendarLocal = LocalStory(subject: "calendar-preview", root: root)
+        let calendarBook = Book(defaults: defaults)
+        calendarBook.local = calendarLocal
+        calendarBook.display(try await calendarFixture(calendarLocal))
+        let calendarPage = JournalView(book: calendarBook, local: calendarLocal, path: [.calendar])
         let screens: [(String, AnyView)] = [
+            ("calendar", AnyView(calendarPage)),
+            ("calendar-dark", AnyView(calendarPage)),
+            ("calendar-advance", AnyView(JournalView(book: calendarBook, local: calendarLocal,
+                                                   path: [.calendar, .advance("0042-04-17 07:00")]))),
             ("wait", AnyView(StoryPanel(book: waitBook, panel: .advance))),
             ("date", AnyView(StoryPanel(book: dateBook, panel: .advance))),
             ("advance", AnyView(transcript)),
@@ -789,7 +853,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if name.hasPrefix("calendar") || ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }

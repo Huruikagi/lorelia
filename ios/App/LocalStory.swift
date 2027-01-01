@@ -86,6 +86,11 @@ actor LocalStory {
         return try database().sharedMoments(revision: state.revision, player: player, person: person, through: through)
     }
 
+    func calendar(revision: String, year: Int, month: Int) throws -> StoryMonth {
+        try Task.checkCancellation()
+        return try database().calendarMonth(revision: revision, year: UInt32(year), month: UInt32(month))
+    }
+
     func journal(_ state: StorySnapshot) throws -> StoryJournal {
         try database().journal(revision: state.revision)
     }

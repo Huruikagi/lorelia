@@ -2,13 +2,16 @@ import SwiftUI
 
 struct CurrentSituation: View {
     let clock: Timeline
+    let showCalendar: () -> Void
     @State private var expanded = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Label(clock.date(clock.at), systemImage: "clock")
-                    .monospacedDigit().foregroundStyle(.secondary)
+                Button(action: showCalendar) {
+                    Label(clock.date(clock.at), systemImage: "calendar")
+                        .monospacedDigit().frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityHint("作中カレンダーを開きます")
                 Spacer()
                 if !clock.summary.trimmed.isEmpty {
                     Button { expanded.toggle() } label: {

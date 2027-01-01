@@ -187,6 +187,10 @@ impl StoryStore {
             )?;
             tx.execute("INSERT INTO frames VALUES(?1,?2)", params![scene, data])?;
             tx.execute(
+                "INSERT INTO scene_times(scene,at) VALUES(?1,?2)",
+                params![scene, frame.after.timeline.at],
+            )?;
+            tx.execute(
                 "INSERT INTO turns VALUES(?1,?2,?3)",
                 params![book, ordinal, scene],
             )?;

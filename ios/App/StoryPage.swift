@@ -148,7 +148,8 @@ struct StoryPage: View {
                             DisclosureGroup("生成の記録") { Text(book.metrics).monospacedDigit() }.font(.caption)
                         }
                         if let clock = story.world?.timeline, !clock.at.isEmpty {
-                            CurrentSituation(clock: clock)
+                            CurrentSituation(clock: clock) { openTrail([.calendar]) }
+                                .disabled(book.busy || book.local == nil)
                         }
                         HStack {
                             Label("オートセーブ済み", systemImage: "checkmark.circle")

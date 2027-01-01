@@ -447,3 +447,106 @@ fn wait_for_a_condition_stops_on_a_visible_cue_or_a_prior_interruption() {
         .unwrap();
     assert_eq!(uncertain.world.unwrap().timeline.at, LATER);
 }
+
+#[test]
+fn calendar_only_lists_disclosed_items_on_the_active_path() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let s = start(
+        &db,
+        json!({"events":[{"at":DUE,"what":RAID},{"at":LATER,"what":"宿で集合","known":true}],
+        "rules":[{"topic":"城門","previous":"閉鎖","next":"開放","decided":BEFORE,"starts":"0318-04-01 00:00"}]}),
+    );
+    let s = db
+        .commit_scene(
+            next(&db, &s),
+            scene(BEFORE, "翌日の支度をした。", json!({})),
+        )
+        .unwrap();
+    let note = |thread: &str, when: &str, status| JournalStep {
+        thread: thread.into(),
+        turn: 1,
+        kind: JournalKind::Promise,
+        title: format!("約束{thread}"),
+        partner: "リゼ".into(),
+        deadline: when.into(),
+        note: "手書き".into(),
+        status,
+    };
+    let s = db
+        .save_journal(
+            s.revision,
+            StoryJournal {
+                pins: vec![],
+                steps: vec![
+                    note("1", "318年4月1日", JournalStatus::Open),
+                    note("1", "0318-04-04", JournalStatus::Open),
+                    note("2", "次の満月", JournalStatus::Open),
+                    note("3", "0318-04-01", JournalStatus::Open),
+                    note("3", "0318-04-01", JournalStatus::Resolved),
+                ],
+            },
+        )
+        .unwrap();
+    let s = db.checkpoint(s.revision, "明かす前".into()).unwrap();
+    let save = db.checkpoints(s.world_id.clone().unwrap()).unwrap()[0]
+        .id
+        .clone();
+    // Simulate opening a 0.20 world whose compressed frames predate the index.
+    db.lock()
+        .unwrap()
+        .execute("DELETE FROM scene_times", [])
+        .unwrap();
+    let month = |state: &StorySnapshot, m| {
+        db.calendar_month(state.revision.clone(), 318, m)
+            .unwrap()
+            .entries
+    };
+    let march = month(&s, 3);
+    assert_eq!(
+        march.iter().map(|e| e.turn).collect::<Vec<_>>(),
+        vec![Some(0), Some(1)]
+    );
+    assert_eq!(march[0].at, march[1].at);
+    let april = month(&s, 4);
+    assert_eq!(
+        april.iter().map(|e| e.kind).collect::<Vec<_>>(),
+        vec![
+            CalendarKind::Rule,
+            CalendarKind::Scheduled,
+            CalendarKind::Deadline
+        ]
+    );
+    assert_eq!(april[1].title, "宿で集合");
+    assert_eq!(april[2].at, "0318-04-04");
+    assert_eq!(april[2].thread.as_deref(), Some("1"));
+    assert!(!format!("{april:?}").contains(RAID));
+    assert_eq!(db.snapshot().unwrap(), s);
+    let after = db
+        .commit_scene(
+            next(&db, &s),
+            scene(
+                DUE,
+                "誰かが扉を叩いた。",
+                json!({"happened":[{"id":1,"stop":true,"evidence":"扉を叩いた"}],"cancel":[2]}),
+            ),
+        )
+        .unwrap();
+    let updated = month(&after, 4);
+    assert_eq!(updated[1].turn, Some(2));
+    assert!(!format!("{updated:?}").contains("宿で集合"));
+    assert!(matches!(
+        db.calendar_month(s.revision, 318, 4),
+        Err(StoryError::Conflict)
+    ));
+    let redo = db.rewrite(after.revision).unwrap();
+    let changed = db
+        .commit_scene(redo, scene("0318-03-31 06:30", "早起きした。", json!({})))
+        .unwrap();
+    assert_eq!(month(&changed, 3).len(), 3);
+    assert_eq!(month(&changed, 4)[1].kind, CalendarKind::Scheduled);
+    let restored = db.restore(changed.revision, save).unwrap();
+    assert_eq!(month(&restored, 3).len(), 2);
+    assert_eq!(month(&restored, 4)[1].title, "宿で集合");
+    assert!(db.calendar_month(restored.revision, 318, 13).is_err());
+}
