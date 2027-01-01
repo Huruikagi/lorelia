@@ -37,6 +37,8 @@ struct Changes {
     away: Vec<crate::agenda::Activity>,
     #[serde(default)]
     returned: Vec<String>,
+    #[serde(default)]
+    pause: String,
     at: String,
     summary: String,
     #[serde(default)]
@@ -253,6 +255,7 @@ impl SceneRecord {
                     happened: changes.happened,
                     away: changes.away,
                     returned: changes.returned,
+                    pause: changes.pause,
                 },
                 secrets: crate::secrets::SecretPatch {
                     facts: changes.secrets,

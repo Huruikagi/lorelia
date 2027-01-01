@@ -54,6 +54,17 @@ struct PerformanceEditor: View {
                         .accessibilityLabel("\(cue.rawValue)の括弧を挿入")
                     }
                 }
+                if let clock = book.story?.world?.timeline, !clock.at.isEmpty {
+                    NavigationLink {
+                        TimeAdvance(book: book, clock: clock)
+                    } label: {
+                        if let command = book.advance {
+                            AdvancePreview(clock: clock, command: command).font(.footnote)
+                        } else {
+                            Label("時間や待ちたい出来事を指定", systemImage: "clock")
+                        }
+                    }
+                }
                 DraftField(text: $book.draft, cursor: book.draftCursor, expanded: true)
                     .overlay(alignment: .topLeading) {
                         if book.draft.isEmpty {

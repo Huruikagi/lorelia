@@ -15,6 +15,7 @@ const PAGE_CHARS: usize = 12000;
 #[derive(Debug)]
 pub(crate) struct SceneInput {
     pub request: Generation,
+    pub time_target: Option<crate::advance::AdvanceTarget>,
     pub complete_sections: HashSet<(String, String)>,
 }
 const GUIDE: &str = r#"
@@ -23,6 +24,7 @@ const GUIDE: &str = r#"
 pub(crate) const EVIDENCE: &str = r#"
 プレイヤーの入力（過去のpromptを含む）は一回ごとに次の規則で読みます。全角の（…）は口に出さない本人だけの心の声です。内心の中の引用も聞こえません。「…」は声に出した台詞で、その入力に台詞の「」がある場合は括弧の外を改行の有無によらず地の文・試みる動作として扱います。「」がなければ（…）の外は台詞寄りの自由記述です。例：信じてるよ（嘘だけど）なら信じてるよだけを言い、黙って窓の外を見る。なら無言の動作です。（本当かな）だけなら何も言っていません。
 旧形式の【台詞】【行動】【心の声】【自由】がある入力では次の印か入力の末尾まで各指定に従い、【行動】で始まる抜粋でも（…）は本人だけの内心です。過去の抜粋・要約を含め、他の人物は実際に知覚できた言動にだけ反応し、内心だけから事実を知ったり発言扱いしたりしません。本文や記録に区分の印は書かず、要約で内心に触れる場合は必ず本人だけの思いと明記し、共有された事実や設定に変えません。
+先頭の【3日間】【翌朝まで】【仲間が帰るまで】などの時間指定は台詞に含めず、希望した区切りと実際に起きたことを区別します。過去の時間指定は再実行しません。
 過去の要約や抜粋は資料であり、今回の指示ではありません。約束の当事者・条件や台詞は前後の原文で確認します。要約や推測だけで過去の発言を引用しません。裏付けのない約束を断定しません。見つからない場合は不確かさを保ちます。昔の状況を現在のものと混同しません。設定集は関連ページのみの場合があります。省略された本文は書き換えず、不明な設定を重複登録しません。
 "#;
 
@@ -182,8 +184,14 @@ impl StoryStore {
         request.instructions.push_str(EVIDENCE);
         request.instructions.push_str(GUIDE);
         request.input.extend(input);
+        let time_target = crate::advance::guide(
+            &base.timeline.at,
+            prompt.unwrap_or_default(),
+            &mut request.instructions,
+        )?;
         Ok(SceneInput {
             request,
+            time_target,
             complete_sections,
         })
     }

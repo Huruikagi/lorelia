@@ -121,6 +121,11 @@ impl StoryStore {
     ) -> Result<StorySnapshot> {
         let (reply, frame, recap, notes) =
             SceneRecord::from_response(&pending.base, &response, &pending.input.complete_sections)?;
+        if let Some(target) = &pending.input.time_target {
+            notes
+                .agenda
+                .check_target(target, &frame.after.timeline.at, &reply)?;
+        }
         self.save_scene(pending, reply, frame, recap, notes)
     }
 }

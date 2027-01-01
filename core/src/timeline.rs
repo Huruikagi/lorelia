@@ -49,15 +49,19 @@ pub fn valid_time(value: &str) -> bool {
     }
     let num = |i, j| value[i..j].parse::<u32>().unwrap_or_default();
     let year = num(0, 4);
+    let days = month_days(year, num(5, 7));
+    year != 0 && (1..=days).contains(&num(8, 10)) && num(11, 13) < 24 && num(14, 16) < 60
+}
+
+pub(crate) fn month_days(year: u32, month: u32) -> u32 {
     let leap = year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400));
-    let days = match num(5, 7) {
+    match month {
         2 if leap => 29,
         2 => 28,
         4 | 6 | 9 | 11 => 30,
         1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
         _ => 0,
-    };
-    year != 0 && (1..=days).contains(&num(8, 10)) && num(11, 13) < 24 && num(14, 16) < 60
+    }
 }
 
 impl Timeline {

@@ -373,6 +373,55 @@ final class WikiTests: XCTestCase {
         return state
     }
 
+    @MainActor func testAdvanceDraftAndWaitingUseOneTurnAndRecoverAfterCancellation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "skip", root: root)
+        let story = try await longStory(local, turns: 1)
+        let clock = try XCTUnwrap(story.world?.timeline)
+        let book = Book()
+        book.display(story)
+        var plan = AdvanceDraft(clock: clock, draft: "宿で日記をつける")
+        book.draft = plan.text
+        XCTAssertEqual(book.advance?.target, "0042-04-01 07:00")
+        plan.mode = .duration
+        book.draft = plan.text
+        XCTAssertEqual(book.advance?.target, "0042-04-03 18:30")
+        XCTAssertEqual(book.advance?.activity, "宿で日記をつける")
+        plan.mode = .date
+        plan.month = "4"
+        plan.day = "31"
+        book.draft = plan.text
+        XCTAssertFalse(book.validTurn)
+        plan.day = "2"
+        book.draft = plan.text
+        XCTAssertTrue(book.validTurn)
+        XCTAssertEqual(book.advance?.target, "0042-04-02 07:00")
+        plan.mode = .event
+        plan.event = "仲間が帰るまで"
+        book.draft = plan.text
+        XCTAssertEqual(book.draft, "【仲間が帰るまで】宿で日記をつける")
+        XCTAssertEqual(AdvanceDraft(clock: clock, draft: plan.text).text, plan.text)
+        XCTAssertTrue(book.validTurn)
+        XCTAssertNil(book.advance?.target)
+        book.beginInput(.turn)
+        XCTAssertEqual(book.outgoing, plan.text)
+        book.endInput(committed: false)
+        XCTAssertEqual(book.draft, plan.text)
+        let pending = try await local.prepare(story, text: book.draft)
+        let data = """
+        日が暮れた頃、仲間の足音がした。
+        【記録】
+        {"at":"0042-03-31 19:30","summary":"宿","entries":[],"rules":[],"pause":"仲間の足音がした"}
+        """
+        let saved = try await local.finish(pending, stream: StoryStream(text: data, completed: true))
+        XCTAssertEqual(saved.turnCount, story.turnCount + 1)
+        XCTAssertEqual(saved.world?.timeline.at, "0042-03-31 19:30")
+        let redo = try await local.prepare(saved, rewrite: true)
+        XCTAssertEqual(redo.request().input.last?.content, plan.text)
+        XCTAssertEqual(redo.startingWorld().timeline.at, clock.at)
+    }
+
     func testScheduledArrivalKeepsDraftAndTimeOnFailure() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -644,7 +693,16 @@ final class WikiTests: XCTestCase {
         openingBook.applyCatalog(book.choices)
         let openingPage = StoryPage(book: openingBook, story: first, opening: try XCTUnwrap(first.opening))
             .background(Color.paper).readingAppearance()
+        let waitBook = Book(defaults: defaults)
+        waitBook.display(first)
+        waitBook.draft = "【リゼが帰ってくるまで】宿で旅の支度をする。"
+        let dateBook = Book(defaults: defaults)
+        dateBook.display(first)
+        dateBook.draft = "【42年4月3日 07:00まで】宿で旅の支度をする。"
         let screens: [(String, AnyView)] = [
+            ("wait", AnyView(StoryPanel(book: waitBook, panel: .advance))),
+            ("date", AnyView(StoryPanel(book: dateBook, panel: .advance))),
+            ("advance", AnyView(transcript)),
             ("friend", AnyView(profile)),
             ("moments", AnyView(historyList)),
             ("moments-dark", AnyView(historyList)),
@@ -693,6 +751,7 @@ final class WikiTests: XCTestCase {
         ]
         for (name, screen) in screens {
             book.draft = name == "performance" ? "「もちろん信じてるよ」\n小さく笑う。\n（手紙のことは黙っていよう）" : "門のすき間から外をうかがう。"
+            if name == "advance" { book.draft = "【3日間】宿で旅の支度をする。" }
             book.direction = ["performance", "reading"].contains(name) ? "二人の沈黙を丁寧に描いて。" : ""
             book.rewriteDirection = "足音が聞こえるところで止めて。"
             let dark = name.hasSuffix("-dark")
@@ -730,7 +789,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if ["friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }

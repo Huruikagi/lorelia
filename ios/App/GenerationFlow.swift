@@ -128,7 +128,8 @@ extension Book {
         rewriting = rewrite
         question = ""
         let kind: GenerationKind = rewrite ? .rewrite : opening ? .opening : .turn
-        run(rewrite ? "別の応答を生成中" : opening ? "最初の場面を描いています" : "物語を生成中", generation: kind) {
+        let stage = advance == nil ? "物語を生成中" : "時の流れを描いています"
+        run(rewrite ? "別の応答を生成中" : opening ? "最初の場面を描いています" : stage, generation: kind) {
             var state = story
             if opening && self.unsaved {
                 state = try await local.save(story, world: self.editor, photos: self.draftPhotos)

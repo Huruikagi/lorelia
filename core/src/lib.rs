@@ -2,6 +2,7 @@
 use serde::{Deserialize, Serialize};
 
 uniffi::setup_scaffolding!();
+mod advance;
 mod agenda;
 mod avatar;
 mod journal;
@@ -15,6 +16,7 @@ mod storage;
 mod timeline;
 mod wiki;
 mod world;
+pub use advance::*;
 pub use avatar::*;
 pub use journal::*;
 pub use memory::*;

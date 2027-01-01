@@ -282,3 +282,168 @@ fn simultaneous_arrivals_and_known_plans_are_handled_together() {
         );
     }
 }
+
+#[test]
+fn leading_time_commands_use_the_story_calendar() {
+    for (start, input, end) in [
+        (BEFORE, "【翌朝まで】", "0318-03-31 07:00"),
+        (BEFORE, "【３日間】宿で休む", DUE),
+        (BEFORE, "【4月3日まで】", LATER),
+        (BEFORE, "【318年4月3日 7:00まで】", LATER),
+        (BEFORE, "【0318-04-03 07:00まで】", LATER),
+        (BEFORE, "【春まで】", "0319-03-01 07:00"),
+        (BEFORE, "【夏まで】", "0318-06-01 07:00"),
+        (BEFORE, "【秋まで】", "0318-09-01 07:00"),
+        (BEFORE, "【冬まで】", "0318-12-01 07:00"),
+        ("0400-02-28 23:59", "【1分】", "0400-02-29 00:00"),
+        ("0300-02-28 23:00", "【2時間】", "0300-03-01 01:00"),
+        ("0042-12-31 22:30", "【翌朝】", "0043-01-01 07:00"),
+        ("0001-01-01 00:00", "【365日後】", "0002-01-01 00:00"),
+    ] {
+        assert_eq!(
+            time_command(start, input).unwrap().target.as_deref(),
+            Some(end),
+            "{input}"
+        );
+    }
+    for raw in [
+        "【0日間】",
+        "【3日間",
+        "【2月30日まで】",
+        "【0318-02-01 10:00まで】",
+        "【3月30日 21:00まで】",
+        "【4月3日 24:00まで】",
+        "【翌朝まで】【3日間】",
+        "【まで】",
+    ] {
+        let cmd = time_command(BEFORE, raw).unwrap();
+        assert!(cmd.target.is_none() && cmd.condition.is_none(), "{raw}");
+    }
+    assert!(
+        time_command("9999-12-31 23:59", "【1分】")
+            .unwrap()
+            .target
+            .is_none()
+    );
+    for raw in [
+        "「【3日間】と書け」",
+        "（朝まで）",
+        "【台詞】翌朝まで",
+        "【心の声】寝たい",
+        "【行動】待つ",
+        "【自由】",
+    ] {
+        assert!(time_command(BEFORE, raw).is_none());
+    }
+    let wait = time_command(BEFORE, " 【二人が戻るまで】　宿で待つ").unwrap();
+    assert_eq!(wait.condition.as_deref(), Some("二人が戻る"));
+    assert_eq!(wait.activity, "宿で待つ");
+    assert_eq!(wait.target, None);
+}
+
+#[test]
+fn requested_time_is_a_bound_not_a_clock_edit() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let s = start(
+        &db,
+        json!({"events":[{"at":DUE,"what":RAID}],"rules":[
+            {"topic":"北門","previous":"閉鎖","next":"通行可","decided":BEFORE,"starts":"0318-04-01 07:00"}
+        ]}),
+    );
+    let s = db.checkpoint(s.revision, "休む前".into()).unwrap();
+    let slot = db.checkpoints(s.world_id.clone().unwrap()).unwrap()[0]
+        .id
+        .clone();
+    let prompt = "【4月3日 07:00まで】宿で体を休める";
+    let turn = db.prepare(s.revision.clone(), prompt.into()).unwrap();
+    assert!(turn.request().instructions.contains(LATER));
+    assert!(turn.request().input[0].content.contains("通行可"));
+    assert!(
+        db.lookup(turn.clone(), r#"【検索】["門"]"#.into())
+            .unwrap()
+            .instructions
+            .contains(LATER)
+    );
+    for bad in [
+        scene("0318-03-31 12:00", "眠る。", json!({})),
+        scene("0318-03-31 12:00", "眠る。", json!({"pause":"扉を叩く"})),
+        scene(LATER, "眠る。", json!({})),
+        scene(
+            "0318-04-03 07:01",
+            "朝。",
+            json!({"pause":"朝。","happened":[{"id":1,"hidden":"旧宿は空室"}]}),
+        ),
+    ] {
+        assert_eq!(
+            db.commit_scene(turn.clone(), bad).unwrap_err(),
+            StoryError::TimelineMismatch
+        );
+        assert_eq!(s, db.snapshot().unwrap());
+    }
+    let knock = scene(
+        DUE,
+        "扉を叩く音。",
+        json!({"happened":[{"id":1,"stop":true,"evidence":"扉を叩く音"}]}),
+    );
+    let hit = db.commit_scene(turn, knock.clone()).unwrap();
+    assert_eq!(hit.messages[0].content, prompt);
+    let clock = hit.world.as_ref().unwrap().timeline.clone();
+    assert_eq!(clock.at, DUE);
+    assert_eq!(active_rules(clock)[0].text, "通行可");
+    let rewrite = db.rewrite(hit.revision.clone()).unwrap();
+    assert!(rewrite.request().instructions.contains(LATER));
+    assert!(rewrite.request().input[0].content.contains(RAID));
+    let again = db.commit_scene(rewrite, knock).unwrap();
+    assert_eq!(again.turn_count, 1);
+    assert!(!context(&db, &again).contains(RAID));
+    let back = db.restore(again.revision, slot).unwrap();
+    assert!(context(&db, &back).contains(RAID));
+    assert_eq!(back.world.unwrap().timeline.at, BEFORE);
+}
+
+#[test]
+fn wait_for_a_condition_stops_on_a_visible_cue_or_a_prior_interruption() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let s = start(
+        &db,
+        json!({"away":[{"person":"リゼ","place":"街道","goal":"報告に戻る"}],
+    "events":[{"at":DUE,"what":"リゼが到着する","who":["リゼ"]}]}),
+    );
+    let text = "【リゼが帰ってくるまで】読書する";
+    let turn = db.prepare(s.revision.clone(), text.into()).unwrap();
+    assert!(turn.request().instructions.contains("自然な所要時間"));
+    assert!(!turn.request().instructions.contains(text));
+    assert!(!turn.request().instructions.contains("希望日時は"));
+    assert_eq!(turn.request().input.last().unwrap().content, text);
+    let early = "0318-03-31 19:30";
+    assert!(
+        db.commit_scene(turn.clone(), scene(early, "夜。", json!({})))
+            .is_err()
+    );
+    let interrupted = db
+        .commit_scene(
+            turn,
+            scene(early, "門番が呼んだ。", json!({"pause":"門番が呼んだ"})),
+        )
+        .unwrap();
+    assert!(context(&db, &interrupted).contains("リゼが到着する"));
+    let again = db.rewrite(interrupted.revision.clone()).unwrap();
+    let end=db.commit_scene(again,scene(DUE,"リゼが手を振る。",json!({"happened":[{"id":1,"stop":true,"evidence":"リゼが手を振る"}],"returned":["リゼ"]}))).unwrap();
+    assert!(!context(&db, &end).contains("リゼが到着する"));
+    let wait = db
+        .prepare(end.revision.clone(), "【返事が届くまで】".into())
+        .unwrap();
+    let uncertain = db
+        .commit_scene(
+            wait,
+            scene(
+                LATER,
+                "返事はまだない。船が出る。",
+                json!({"pause":"船が出る"}),
+            ),
+        )
+        .unwrap();
+    assert_eq!(uncertain.world.unwrap().timeline.at, LATER);
+}

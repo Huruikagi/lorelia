@@ -73,6 +73,7 @@ pub(crate) struct Patch {
     pub happened: Vec<Outcome>,
     pub away: Vec<Activity>,
     pub returned: Vec<String>,
+    pub pause: String,
 }
 
 fn load(db: &Connection, book: &str, through: u32, world: &World) -> Result<Agenda> {
@@ -288,6 +289,25 @@ impl Agenda {
 }
 
 impl Patch {
+    pub fn check_target(
+        &self,
+        end: &crate::advance::AdvanceTarget,
+        actual: &str,
+        reply: &str,
+    ) -> Result<()> {
+        let paused = self.happened.iter().any(|e| e.stop == Some(true))
+            || (valid(&self.pause, 160) && reply.contains(&self.pause));
+        match end {
+            crate::advance::AdvanceTarget::At(at)
+                if actual == at || (actual < at.as_str() && paused) =>
+            {
+                Ok(())
+            }
+            crate::advance::AdvanceTarget::Event if paused => Ok(()),
+            _ => Err(StoryError::TimelineMismatch),
+        }
+    }
+
     pub fn save(
         self,
         db: &Connection,

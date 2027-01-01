@@ -200,10 +200,24 @@ struct StoryPage: View {
                     Label("演技", systemImage: "theatermasks").frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityHint("台詞や心の声を書き分け、今回の演出を指定します")
                 Spacer()
+                Button { book.draftCursor.finishTyping(); book.panel = .advance } label: {
+                    Label("時間", systemImage: "clock").frame(minHeight: 44).contentShape(Rectangle())
+                }.accessibilityLabel("時間を進める")
+                    .disabled(story.world?.timeline.at.isEmpty != false)
+                Spacer()
                 Button { book.draftCursor.finishTyping(); book.suggest() } label: {
                     Label("候補", systemImage: "lightbulb").frame(minHeight: 44).contentShape(Rectangle())
                 }.disabled(!book.canGenerate)
             }.font(.subheadline)
+            if let command = book.advance, let clock = story.world?.timeline {
+                Button {
+                    book.draftCursor.finishTyping()
+                    book.panel = .advance
+                } label: {
+                    AdvancePreview(clock: clock, command: command)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                }.font(.caption).accessibilityHint("時間指定を編集します")
+            }
             if !book.direction.trimmed.isEmpty && book.outgoing == nil {
                 HStack {
                     Button { book.draftCursor.finishTyping(); book.panel = .performance } label: {

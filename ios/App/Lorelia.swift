@@ -34,7 +34,13 @@ final class Book: ObservableObject {
     @Published var direction = ""
     @Published var rewriteDirection = ""
     var hasDraft: Bool { !draft.trimmed.isEmpty || !direction.trimmed.isEmpty }
-    var validTurn: Bool { PerformanceCue.valid(draft) && direction.count <= 500 }
+    var advance: TimeCommand? {
+        guard draft.contains("【") else { return nil }
+        return timeCommand(at: story?.world?.timeline.at ?? "", text: draft)
+    }
+    var validTurn: Bool {
+        PerformanceCue.valid(draft) && direction.count <= 500 && (advance.map { $0.target != nil || $0.condition != nil } ?? true)
+    }
     @Published private(set) var outgoing: String?
     @Published var eraMode: EraMode = .automatic
     var canGenerate: Bool { !busy && consent && !model.isEmpty }
@@ -65,7 +71,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
-        case library, saves, preferences, narration, display, suggestions, diagnostics, performance, rewrite
+        case library, saves, preferences, narration, display, suggestions, diagnostics, performance, rewrite, advance
         var id: String { rawValue }
     }
     var creating: Bool { story?.world == nil || screen == .newWorld }

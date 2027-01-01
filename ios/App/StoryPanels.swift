@@ -15,6 +15,8 @@ struct StoryPanel: View {
                 case .display: DisplaySettings()
                 case .diagnostics: GenerationDiagnostics(trace: book.lastTrace)
                 case .performance: PerformanceEditor(book: book)
+                case .advance:
+                    if let clock = book.story?.world?.timeline { TimeAdvance(book: book, clock: clock) }
                 case .rewrite: RewriteEditor(book: book)
                 case .suggestions:
                     ScrollView {
