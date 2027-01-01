@@ -250,7 +250,7 @@ struct JournalView: View {
             defer { saving = false }
             do {
                 let saved = try await local.saveJournal(state, journal: value)
-                book.story = saved
+                book.updateStory(saved, preserveEditor: true)
                 revision = saved.revision
                 journal = value
                 journal.steps.sort { $0.turn < $1.turn }

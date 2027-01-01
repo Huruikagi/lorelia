@@ -223,8 +223,9 @@ final class Book: ObservableObject {
         updateStory(state)
     }
 
-    func updateStory(_ state: StorySnapshot) {
+    func updateStory(_ state: StorySnapshot, preserveEditor: Bool = false) {
         story = state
+        guard !preserveEditor else { return }
         draftPhotos = [:]
         editor = state.world ?? .blank
     }
@@ -236,7 +237,7 @@ final class Book: ObservableObject {
             let next = try await local.apply(action, to: story)
             switch action {
             case .save, .deleteSave:
-                self.story = next
+                self.updateStory(next, preserveEditor: true)
             default:
                 self.display(next)
             }
