@@ -72,6 +72,68 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(ambiguous.first?.text, links)
     }
 
+    func testStreamingDialogueRecognizesOnlyTheOpenTailWithoutEditingIt() throws {
+        var world = try sample()
+        world.pages[0].photo = "custom-photo"
+        world.mobs = [MobPortrait(name: "門番", parts: try XCTUnwrap(mobStyles().first).parts)]
+        let cast = SceneCast(world)
+        for suffix in ["「", "：「ま", " : 「待って", "「待って」"] {
+            let text = AttributedString("霧の中。\nミナ" + suffix)
+            let blocks = cast.blocks(text, hideNames: true, streaming: true)
+            XCTAssertEqual(blocks.count, 2)
+            let last = try XCTUnwrap(blocks.last)
+            XCTAssertEqual(last.portrait, world.pages[0].portraitParts)
+            XCTAssertEqual(last.photo, "custom-photo")
+            XCTAssertNil(last.speakerLink)
+            XCTAssertEqual(String(last.text.characters), String(suffix.drop(while: { $0 != "「" })))
+            XCTAssertEqual(String(cast.blocks(text, streaming: true).last!.text.characters), "ミナ" + suffix)
+        }
+        let text = AttributedString("ミナ「はい」\n門番「待て")
+        XCTAssertEqual(cast.blocks(text, streaming: true).last?.mob, world.mobs.first)
+        XCTAssertNil(cast.blocks(text).last?.mob)
+        XCTAssertEqual(cast.blocks(AttributedString("ミナ「はい」\n門番「待て」")).last?.mob, world.mobs.first)
+        for raw in ["ミナ", "ミナが「", "「誰", "旅人「", "ミナ「はい」と答える", "ミナ「未完\n地の文", "ミナ「「"] {
+            let blocks = cast.blocks(AttributedString(raw), hideNames: true, streaming: true)
+            XCTAssertTrue(blocks.allSatisfy { $0.portrait == nil }, raw)
+            XCTAssertEqual(blocks.first?.text, AttributedString(raw))
+        }
+        var twin = world.pages[0]
+        twin.id = UUID().uuidString
+        world.pages.append(twin)
+        XCTAssertNil(SceneCast(world).blocks(AttributedString("ミナ「"), streaming: true).first?.portrait)
+    }
+
+    func testStreamingCastFollowsRewriteAndRollingHistory() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "stream", root: root)
+        let prior = try await longStory(local, turns: 20)
+        let old = try await local.termLinks(prior)
+        let turn = try await local.prepare(prior, text: "草むらを覗く")
+        let saved = try await local.finish(turn, stream: mobScene())
+        let current = old.committing(saved, after: prior)
+        let loaded = try await local.termLinks(saved)
+        XCTAssertEqual(current.casts.count, loaded.casts.count)
+        XCTAssertNil(current.casts[-1])
+        for (i, cast) in loaded.casts {
+            XCTAssertEqual(current.casts[i]?.playerLink, cast.playerLink)
+            XCTAssertEqual(current.casts[i]?.mobs, Optional(cast.mobs))
+        }
+        XCTAssertNotNil(current.casts[39]?.mobs["ゴブリンA"])
+        let retry = try await local.prepare(saved, rewrite: true)
+        let before = SceneCast(retry.startingWorld())
+        XCTAssertNil(before.speaker("ゴブリンA「またな」"))
+        let corrected = try await local.finish(retry, stream: StoryStream(text: """
+        ミナ「ここには誰もいない」
+        【記録】
+        {"at":"0042-03-31 18:31","summary":"草むら","entries":[],"rules":[]}
+        """, completed: true))
+        let replaced = current.committing(corrected, after: saved)
+        XCTAssertNil(replaced.casts[39]?.mobs["ゴブリンA"])
+        XCTAssertEqual(replaced.casts[39]?.speaker("ミナ「はい」"), before.player)
+        XCTAssertEqual(replaced.casts[37]?.playerLink, current.casts[37]?.playerLink)
+    }
+
     @MainActor func testTappablePortraitsKeepTheSameRowSize() async throws {
         let suite = "portrait-layout-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
@@ -657,7 +719,8 @@ final class WikiTests: XCTestCase {
             book.worldUnits = book.detail.progressUnits(pages: book.pageCount)
             if name == "outgoing" {
                 book.beginInput(.turn)
-                book.pending = "霧の向こうから、鈴の音が聞こえる。"
+                book.pendingCast = SceneCast(exchangeWorld)
+                book.pending = "霧の向こうから、鈴の音が聞こえる。\nルカ「待って。あの音は、もしかして"
             } else {
                 book.endInput(committed: false)
             }

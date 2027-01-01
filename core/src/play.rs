@@ -25,6 +25,11 @@ pub struct PendingTurn {
 
 #[uniffi::export]
 impl PendingTurn {
+    // A rewrite may have discarded newly introduced speakers from the last reply.
+    pub fn starting_world(&self) -> World {
+        self.base.clone()
+    }
+
     pub fn request(&self) -> Generation {
         self.input.request.clone()
     }

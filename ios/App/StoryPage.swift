@@ -12,7 +12,7 @@ struct StoryPage: View {
     @State private var trail: TrailStart?
     @State private var editingMob: MobPortrait?
     @AppStorage(DisplayKey.terms) private var terms = true
-    @State private var links = TranscriptLinks()
+    private var links: TranscriptLinks { book.transcript }
     @AppStorage(DisplayKey.portraits) private var portraits = true
     private var linkRevision: String { story.revision + (terms ? "-terms" : "") + (portraits ? "-faces" : "") }
 
@@ -82,8 +82,11 @@ struct StoryPage: View {
             composer
         }
         .task(id: linkRevision) {
-            guard terms || portraits, let local = book.local else { links = TranscriptLinks(); return }
-            if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled { links = result }
+            guard terms || portraits, let local = book.local else { book.transcript = TranscriptLinks(); return }
+            if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled,
+               book.story?.revision == story.revision {
+                book.transcript = result
+            }
         }
         .sheet(item: $editingMob) { mob in
             AvatarEditor(parts: mob.parts, mobName: mob.name) { parts in
@@ -135,7 +138,7 @@ struct StoryPage: View {
                     }
                     if !book.pending.isEmpty {
                         if book.rewriting { Label("再生成中", systemImage: "arrow.clockwise").font(.caption) }
-                        StoryText(book.pending)
+                        book.pendingDialogue
                     }
                     if book.outgoing != nil || book.rewriting {
                         Label("応答の完了後に保存します", systemImage: "hourglass")

@@ -74,6 +74,11 @@ final class Book: ObservableObject {
     @Published private(set) var story: StorySnapshot?
     var local: LocalStory?
     @Published var pending = ""
+    var pendingCast = SceneCast()
+    var pendingDialogue: Dialogue {
+        Dialogue(text: AttributedString(pending), cast: pendingCast, streaming: true)
+    }
+    @Published var transcript = TranscriptLinks()
     @Published var metrics = ""
     @Published var welcome = false
     @Published var consent = false
@@ -143,6 +148,7 @@ final class Book: ObservableObject {
         }
         outgoing = nil
         pending = ""
+        pendingCast = SceneCast()
     }
 
     private func clearInputs() {
@@ -258,6 +264,7 @@ final class Book: ObservableObject {
     }
 
     func updateStory(_ state: StorySnapshot, preserveEditor: Bool = false) {
+        if transcript.revision != state.revision { transcript = TranscriptLinks() }
         story = state
         guard !preserveEditor else { return }
         draftPhotos = [:]
@@ -393,6 +400,7 @@ final class Book: ObservableObject {
             self.applyCatalog([])
             self.local = nil
             self.story = nil
+            self.transcript = TranscriptLinks()
             self.clearInputs()
             self.consent = false
             if let session {

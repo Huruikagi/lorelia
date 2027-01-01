@@ -46,7 +46,7 @@ struct SceneCast {
         var speakerLink: URL?
     }
 
-    func blocks(_ text: AttributedString, hideNames: Bool = false) -> [Block] {
+    func blocks(_ text: AttributedString, hideNames: Bool = false, streaming: Bool = false) -> [Block] {
         var result: [Block] = []
         let chars = text.characters
         var start = chars.startIndex
@@ -54,7 +54,13 @@ struct SceneCast {
         while line < chars.endIndex {
             let end = chars[line...].firstIndex(where: { $0.isNewline }) ?? chars.endIndex
             let next = end == chars.endIndex ? end : chars.index(after: end)
-            if let label = speakerLabel(line: String(chars[line..<end])), let parts = names[label] {
+            // Only the live tail may lack its closing quote. Keep the original
+            // text intact and use the same strict speaker parser as saved lines.
+            var candidate = String(chars[line..<end])
+            if streaming, end == chars.endIndex, candidate.contains("「"), !candidate.contains("」") {
+                candidate.append("」")
+            }
+            if let label = speakerLabel(line: candidate), let parts = names[label] {
                 if start < line {
                     let prose = text[start..<chars.index(before: line)]
                     if !String(prose.characters).trimmed.isEmpty {
@@ -83,6 +89,7 @@ struct Dialogue: View {
     let text: AttributedString
     let cast: SceneCast
     var player = false
+    var streaming = false
     var editMob: ((MobPortrait) -> Void)? = nil
     var preferences = DialoguePreferences()
 
@@ -100,7 +107,7 @@ struct Dialogue: View {
                     }
                 }
             } else {
-                let blocks = cast.blocks(content, hideNames: !preferences.names)
+                let blocks = cast.blocks(content, hideNames: !preferences.names, streaming: streaming)
                 VStack(alignment: .leading, spacing: 12) {
                     ForEach(blocks.indices, id: \.self) { i in
                         let block = blocks[i]

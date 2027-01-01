@@ -28,7 +28,7 @@ struct Reader: View {
                             Button("物語を再読み込み") { book.run("保存を確認中") { try await book.resumeStory() } }
                         } else if !book.pending.isEmpty {
                             Text(book.editor.title).font(.title.bold())
-                            StoryText(book.pending)
+                            book.pendingDialogue
                         } else {
                             WorldStudio(book: book)
                         }

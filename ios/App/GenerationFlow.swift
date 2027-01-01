@@ -135,6 +135,9 @@ extension Book {
                 self.updateStory(state)
             }
             let turn = try await local.prepare(state, text: opening ? nil : text, rewrite: rewrite)
+            if let world = state.world {
+                self.pendingCast = SceneCast(rewrite ? turn.startingWorld() : world)
+            }
             func directed(_ request: Generation) -> Generation {
                 directScene(request: request, acting: acting, mismatch: mismatch,
                             narration: preference, direction: direction)
@@ -180,6 +183,7 @@ extension Book {
                 self.stage = "物語を保存中"
                 saved = try await local.finish(turn, stream: corrected)
             }
+            self.transcript = self.transcript.committing(saved, after: state)
             self.endInput(committed: true)
             self.updateStory(saved)
             if opening && !rewrite { self.draft = "" }

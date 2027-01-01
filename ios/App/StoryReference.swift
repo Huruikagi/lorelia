@@ -33,6 +33,31 @@ struct TranscriptLinks {
     var lines: [Int: AttributedString] = [:]
     var casts: [Int: SceneCast] = [:]
 
+    // Keep visible faces in place while the archive and term links reload.
+    // Only a successful append or rewrite shares the previous scene prefix.
+    func committing(_ saved: StorySnapshot, after prior: StorySnapshot) -> TranscriptLinks {
+        var result = TranscriptLinks(revision: saved.revision)
+        let latest = saved.messages.count - 1
+        if revision == prior.revision, saved.worldId == prior.worldId {
+            let shift = 2 * (Int(saved.turnCount) - Int(prior.turnCount))
+                + prior.messages.count - saved.messages.count
+            if shift == 0, latest >= 0 {
+                result.casts[-1] = casts[-1]
+                result.lines[-1] = lines[-1]
+            }
+            for index in saved.messages.indices.dropLast(2) {
+                result.casts[index] = casts[index + shift]
+                result.lines[index] = lines[index + shift]
+            }
+        }
+        if let world = saved.world {
+            let cast = SceneCast(world, turn: saved.turnCount)
+            result.casts[latest] = cast
+            if latest > 0 { result.casts[latest - 1] = cast }
+        }
+        return result
+    }
+
     static func url(turn: UInt32, id: String) -> URL? {
         URL(string: "lorelia://scene/\(turn)/\(id)")
     }
