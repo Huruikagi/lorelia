@@ -6,6 +6,7 @@ mod avatar;
 mod journal;
 mod memory;
 mod mob;
+mod people;
 mod play;
 mod record;
 mod secrets;
@@ -17,6 +18,7 @@ pub use avatar::*;
 pub use journal::*;
 pub use memory::*;
 pub use mob::*;
+pub use people::SharedMoment;
 pub use play::*;
 pub use record::*;
 pub use storage::*;
@@ -83,6 +85,8 @@ pub struct StorySnapshot {
 mod journal_tests;
 #[cfg(test)]
 mod memory_tests;
+#[cfg(test)]
+mod people_tests;
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]

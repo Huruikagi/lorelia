@@ -162,7 +162,7 @@ struct SceneReader: View {
             } catch { if !Task.isCancelled { failed = true } }
         }
         .sheet(isPresented: Binding(get: { archive != nil }, set: { if !$0 { archive = nil } })) {
-            if let archive { WikiBrowser(book: book, record: archive) }
+            if let archive { WikiBrowser(book: book, record: archive, recordTurn: turn) }
         }
     }
 }

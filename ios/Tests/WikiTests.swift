@@ -236,6 +236,62 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(unchanged.revision, story.revision)
     }
 
+    private func friendship(_ local: LocalStory) async throws -> StorySnapshot {
+        var world = try sample()
+        let id = UUID().uuidString
+        world.replacePage(WikiPage(id: id, title: "リゼ", category: "人物", avatar: avatarPresets()[5],
+                                    photo: nil, sections: [
+                                        WikiSection(heading: "基本情報", body: "王都の北門を守る衛兵。", links: []),
+                                        WikiSection(heading: "人柄", body: "ぶっきらぼうだが、子どもには甘い。", links: [])
+                                    ]))
+        let initial = try await local.load()
+        var state = try await local.save(initial, world: world)
+        let rows = [
+            ("", "リゼ「待って。通行証を見せて」", "北門で衛兵のリゼと出会った", "顔見知り"),
+            ("旧い通行証を差し出す。", "リゼ「……今回だけよ」\n小さなため息とともに門が開いた。", "期限切れの通行証を見逃してくれた", "恩人"),
+            ("一緒に海に行こう。", "リゼ「春になったら、ね」\n彼女は小指を差し出した。", "春になったら一緒に海へ行く約束をした", "友人")
+        ]
+        for (i, row) in rows.enumerated() {
+            let turn = try await local.prepare(state, text: i == 0 ? nil : row.0)
+            let fields: [String: Any] = [
+                "at": "0042-04-0\(i + 1) 18:30", "summary": "北門", "entries": [], "rules": [],
+                "milestones": [["person": id, "summary": row.2, "relation": row.3, "evidence": row.1]],
+                "knowledge": [["person": id, "topic": "任務", "kind": "伝聞", "belief": "明日は交代勤務",
+                               "source": "隊長の伝言", "evidence": row.1]]
+            ]
+            let data = try JSONSerialization.data(withJSONObject: fields)
+            let raw = row.1 + "\n【記録】\n" + String(decoding: data, as: UTF8.self)
+            state = try await local.finish(turn, stream: StoryStream(text: raw, completed: true))
+        }
+        return state
+    }
+
+    func testSharedHistoryFollowsTheArchiveCutoff() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "walk", root: root)
+        let state = try await friendship(local)
+        let world = try XCTUnwrap(state.world)
+        let id = try XCTUnwrap(world.pages.last?.id)
+        let reopened = LocalStory(subject: "walk", root: root)
+        XCTAssertNil(SharedHistory(local: reopened, story: state, turn: 0, before: true))
+        let before = try XCTUnwrap(SharedHistory(local: reopened, story: state, turn: 2, before: true))
+        let past = try await before.load(player: world.player, person: id)
+        XCTAssertEqual(past.map(\.relation), ["顔見知り", "恩人"])
+        let current = try XCTUnwrap(SharedHistory(local: reopened, story: state))
+        let all = try await current.load(player: world.player, person: id)
+        XCTAssertEqual(all.map(\.turn), [0, 1, 2])
+        XCTAssertEqual(all.last?.relation, "友人")
+        let meeting = try XCTUnwrap(all.first { $0.turn == 1 })
+        let scene = try await reopened.history(state, through: meeting.turn)
+        XCTAssertEqual(scene.first?.prompt, "旧い通行証を差し出す。")
+        XCTAssertTrue(scene.first?.reply.contains("今回だけよ") == true)
+        let next = try await reopened.prepare(state, text: "リゼに聞く")
+        XCTAssertTrue(next.request().input[0].content.contains("明日は交代勤務"))
+        let suggestions = try await reopened.suggestions(state)
+        XCTAssertFalse(suggestions.input[0].content.contains("明日は交代勤務"))
+    }
+
     private func longStory(_ local: LocalStory, turns: Int) async throws -> StorySnapshot {
         let empty = try await local.load()
         var state = try await local.save(empty, world: sample())
@@ -420,7 +476,19 @@ final class WikiTests: XCTestCase {
         let journalState = try await journalFixture(journalLocal)
         journalBook.display(journalState)
         try journalBook.saveNarration(Narration(length: .immersive, style: "会話は軽快に。気持ちは直接説明せず、目線や指先の動き、返事までの間で伝えてほしい。"))
+        let walkDB = LocalStory(subject: "walk-preview", root: root)
+        let walkState = try await friendship(walkDB)
+        let walkWorld = try XCTUnwrap(walkState.world)
+        let friend = try XCTUnwrap(walkWorld.pages.last)
+        let walk = try XCTUnwrap(SharedHistory(local: walkDB, story: walkState))
+        let milestones = try await walk.load(player: walkWorld.player, person: friend.id)
+        let profile = NavigationStack { WikiArticle(world: walkWorld, page: friend, memories: walk) { _ in } }.readingAppearance()
+        let historyList = SharedHistoryList(history: walk, person: friend, clock: walkWorld.timeline, moments: milestones)
         let screens: [(String, AnyView)] = [
+            ("friend", AnyView(profile)),
+            ("moments", AnyView(historyList)),
+            ("moments-dark", AnyView(historyList)),
+            ("moment-scene", AnyView(NavigationStack { SharedScene(history: walk, turn: 2) }.readingAppearance())),
             ("default", AnyView(preview)),
             ("narration", AnyView(StoryPanel(book: book, panel: .narration))),
             ("narration-dark", AnyView(StoryPanel(book: journalBook, panel: .narration))),
@@ -498,7 +566,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if ["diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if ["friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "recap", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }

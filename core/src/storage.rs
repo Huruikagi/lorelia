@@ -204,7 +204,19 @@ impl StoryStore {
             _ => return Err(StoryError::Unsupported),
         }
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS journals (
+            "CREATE TABLE IF NOT EXISTS knowledge (
+                scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                person TEXT NOT NULL, topic TEXT NOT NULL, kind TEXT NOT NULL,
+                belief TEXT NOT NULL, source TEXT NOT NULL, place TEXT NOT NULL, at TEXT NOT NULL,
+                PRIMARY KEY(scene,person,topic)
+            );
+            CREATE TABLE IF NOT EXISTS milestones (
+                scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                player TEXT NOT NULL, person TEXT NOT NULL, at TEXT NOT NULL,
+                summary TEXT NOT NULL, relation TEXT NOT NULL, PRIMARY KEY(scene,person)
+            );
+            CREATE INDEX IF NOT EXISTS milestones_by_pair ON milestones(player,person);
+            CREATE TABLE IF NOT EXISTS journals (
                 book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, data TEXT NOT NULL
             );
             CREATE TABLE IF NOT EXISTS saved_journals (

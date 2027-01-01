@@ -174,7 +174,9 @@ struct SceneLinks: ViewModifier {
                 }
                 return .handled
             })
-            .sheet(item: $article) { item in ArticleSheet(item: item) }
+            .sheet(item: $article) { item in
+                ArticleSheet(item: item, memories: SharedHistory(local: book.local, story: story, turn: item.turn))
+            }
     }
 }
 
@@ -187,17 +189,18 @@ struct SceneArticle: Identifiable {
 
 struct ArticleSheet: View {
     let item: SceneArticle
+    let memories: SharedHistory?
     @State private var path = [String]()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack(path: $path) {
-            WikiArticle(world: item.world, page: item.page) { path.append($0) }
+            WikiArticle(world: item.world, page: item.page, memories: memories) { path.append($0) }
                 .navigationTitle(turnLabel(item.turn))
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
                 .navigationDestination(for: String.self) { id in
                     if let page = item.world.page(id) {
-                        WikiArticle(world: item.world, page: page) { path.append($0) }
+                        WikiArticle(world: item.world, page: page, memories: memories) { path.append($0) }
                     }
                 }
         }.presentationDetents([.medium, .large]).readingAppearance()

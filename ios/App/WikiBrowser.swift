@@ -46,6 +46,11 @@ private struct PageDraft: Identifiable {
 struct WikiBrowser: View {
     @ObservedObject var book: Book
     var record: SceneRecord? = nil
+    var recordTurn: UInt32? = nil
+    private var memories: SharedHistory? {
+        guard record == nil || recordTurn != nil else { return nil }
+        return SharedHistory(local: book.local, story: book.story, turn: recordTurn, before: before)
+    }
     @State private var before = false
     @Environment(\.dismiss) private var dismiss
     @State private var path = [String]()
@@ -79,7 +84,7 @@ struct WikiBrowser: View {
                 }
                 .navigationDestination(for: String.self) { id in
                     if let page = world.page(id) {
-                        WikiArticle(world: world, page: page) { path.append($0) }
+                        WikiArticle(world: world, page: page, memories: memories) { path.append($0) }
                             .toolbar {
                                 if editable {
                                     ToolbarItemGroup(placement: .primaryAction) {
@@ -226,6 +231,7 @@ struct WikiBrowser: View {
 struct WikiArticle: View {
     let world: World
     let page: WikiPage
+    var memories: SharedHistory? = nil
     let visit: (String) -> Void
     @State private var showingPrompt = false
 
@@ -246,6 +252,10 @@ struct WikiArticle: View {
                     HStack(spacing: 16) {
                         if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92, photo: page.photo) }
                         Text(page.title).font(.largeTitle.bold())
+                    }
+                    if let memories, page.category == "人物", page.id != world.player {
+                        SharedHistoryCard(history: memories, world: world, person: page)
+                            .id([memories.story.revision, String(memories.through), world.player, page.id])
                     }
                     if page.category == "人物" {
                         Button("画像生成用の文章をコピー", systemImage: "doc.on.doc") { showingPrompt = true }

@@ -4,7 +4,7 @@ struct StoryPage: View {
     @ObservedObject var book: Book
     let story: StorySnapshot
     let opening: String
-    @State private var archive: SceneRecord?
+    @State private var archive: (record: SceneRecord, turn: UInt32)?
     @State private var history = false
     @State private var recap = false
     @State private var editingMob: MobPortrait?
@@ -37,7 +37,7 @@ struct StoryPage: View {
             Button {
                 guard let local = book.local else { return }
                 book.run("設定集を読み込み中") {
-                    archive = try await local.archive(story, turn: UInt32(turn))
+                    archive = (try await local.archive(story, turn: UInt32(turn)), UInt32(turn))
                 }
             } label: {
                 Label("この場面の記録", systemImage: "book.closed")
@@ -72,7 +72,7 @@ struct StoryPage: View {
             if let local = book.local { HistoryView(book: book, local: local, story: story) }
         }
         .sheet(isPresented: Binding(get: { archive != nil }, set: { if !$0 { archive = nil } })) {
-            if let archive { WikiBrowser(book: book, record: archive) }
+            if let archive { WikiBrowser(book: book, record: archive.record, recordTurn: archive.turn) }
         }
     }
 

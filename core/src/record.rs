@@ -39,6 +39,10 @@ struct Changes {
     secrets: Vec<crate::secrets::Fact>,
     #[serde(default)]
     reveals: Vec<crate::secrets::Reveal>,
+    #[serde(default)]
+    knowledge: serde_json::Value,
+    #[serde(default)]
+    milestones: serde_json::Value,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
@@ -166,7 +170,7 @@ impl SceneRecord {
         before: &World,
         response: &str,
         complete: &HashSet<(String, String)>,
-    ) -> Result<(String, Self, String, crate::secrets::SecretPatch)> {
+    ) -> Result<(String, Self, String, crate::people::SceneNotes)> {
         if response.trim().is_empty() {
             return Err(StoryError::Empty);
         }
@@ -231,9 +235,13 @@ impl SceneRecord {
                 after,
             },
             recap,
-            crate::secrets::SecretPatch {
-                facts: changes.secrets,
-                reveals: changes.reveals,
+            crate::people::SceneNotes {
+                secrets: crate::secrets::SecretPatch {
+                    facts: changes.secrets,
+                    reveals: changes.reveals,
+                },
+                knowledge: changes.knowledge,
+                milestones: changes.milestones,
             },
         ))
     }

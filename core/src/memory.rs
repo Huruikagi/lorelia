@@ -148,6 +148,14 @@ impl StoryStore {
             }
             self.current(&state.revision, |db, book| {
                 context.push_str(&crate::StoryJournal::context(db, book, state.turn_count)?);
+                context.push_str(&crate::people::context(
+                    db,
+                    book,
+                    state.turn_count,
+                    base,
+                    &related,
+                    false,
+                )?);
                 context.push_str(&crate::secrets::context(
                     db,
                     book,
@@ -161,6 +169,7 @@ impl StoryStore {
         let mut request = world::scene(context);
         if narrating {
             request.instructions.push_str(crate::secrets::GUIDE);
+            request.instructions.push_str(crate::people::GUIDE);
         }
         request.instructions.push_str(EVIDENCE);
         request.instructions.push_str(GUIDE);
@@ -214,13 +223,16 @@ impl StoryStore {
         let terms: Vec<_> = terms.into_iter().map(|t| t.trim().to_string()).collect();
         let found = self.current(&pending.revision, |db, book| {
             let mut found = past(db, book, last, &terms, false)?;
-            found.push_str(&crate::secrets::context(
+            let focus = terms.join("\n");
+            found.push_str(&crate::people::context(
                 db,
                 book,
                 last,
-                &terms.join("\n"),
+                &pending.base,
+                &focus,
                 true,
             )?);
+            found.push_str(&crate::secrets::context(db, book, last, &focus, true)?);
             Ok(found)
         })?;
         let mut request = pending.request();

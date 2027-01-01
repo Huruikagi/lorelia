@@ -112,7 +112,7 @@ impl SecretPatch {
         scene: i64,
         turn: u32,
         public: [&str; 3],
-    ) -> Result<()> {
+    ) -> Result<Vec<String>> {
         if self.facts.len() > 6 || self.reveals.len() > 6 {
             return Err(StoryError::InvalidRecord);
         }
@@ -168,6 +168,6 @@ impl SecretPatch {
                 return Err(StoryError::InvalidRecord);
             }
         }
-        Ok(())
+        Ok(existing.into_values().filter(|s| !s.is_empty()).collect())
     }
 }
