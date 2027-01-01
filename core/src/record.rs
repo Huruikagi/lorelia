@@ -38,6 +38,8 @@ struct Changes {
     #[serde(default)]
     returned: Vec<String>,
     #[serde(default)]
+    interludes: serde_json::Value,
+    #[serde(default)]
     pause: String,
     at: String,
     summary: String,
@@ -255,6 +257,7 @@ impl SceneRecord {
                     happened: changes.happened,
                     away: changes.away,
                     returned: changes.returned,
+                    interludes: changes.interludes,
                     pause: changes.pause,
                 },
                 secrets: crate::secrets::SecretPatch {

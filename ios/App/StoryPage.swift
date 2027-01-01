@@ -10,6 +10,8 @@ struct StoryPage: View {
         let path: [JournalRoute]
     }
     @State private var trail: TrailStart?
+    @State private var readings: [UInt32: [Interlude]] = [:]
+    @State private var readingRevision = ""
     @State private var editingMob: MobPortrait?
     @AppStorage(DisplayKey.terms) private var terms = true
     private var links: TranscriptLinks { book.transcript }
@@ -56,7 +58,7 @@ struct StoryPage: View {
         }.disabled(!book.canGenerate)
     }
 
-    private func sceneActions(_ turn: Int) -> some View {
+    @ViewBuilder private func sceneActions(_ turn: Int) -> some View {
         Group {
             if turn == Int(story.turnCount) {
                 ViewThatFits(in: .horizontal) {
@@ -74,12 +76,22 @@ struct StoryPage: View {
                 sceneLinks(turn)
             }
         }.font(.caption)
+        if readingRevision == story.revision, let items = readings[UInt32(turn)] {
+            InterludeLinks(book: book, revision: story.revision, items: items)
+        }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             transcript
             composer
+        }
+        .task(id: story.revision) {
+            guard let local = book.local,
+                  let items = try? await local.interludes(story.revision, first: UInt32(skipped), through: story.turnCount),
+                  !Task.isCancelled else { return }
+            readings = Dictionary(grouping: items, by: \.turn)
+            readingRevision = story.revision
         }
         .task(id: linkRevision) {
             guard terms || portraits, let local = book.local else { book.transcript = TranscriptLinks(); return }

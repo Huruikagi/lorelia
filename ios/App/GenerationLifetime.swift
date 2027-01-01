@@ -2,7 +2,7 @@ import BackgroundTasks
 import UIKit
 
 enum GenerationKind: String, Codable {
-    case world, revision, page, suggestions, opening, turn, rewrite
+    case world, revision, page, suggestions, opening, turn, rewrite, interlude
 }
 
 // One lease covers the entire user action, including a possible lookup and

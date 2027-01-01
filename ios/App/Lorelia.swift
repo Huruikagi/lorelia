@@ -216,7 +216,7 @@ final class Book: ObservableObject {
                     case .world: text = idea
                     case .revision: text = request
                     case .turn: text = outgoing ?? draft
-                    case .rewrite, .suggestions: text = draft
+                    case .rewrite, .suggestions, .interlude: text = draft
                     case .opening, .page: text = ""
                     }
                     try await local.remember(InterruptedGeneration(revision: story.revision, kind: generation,
@@ -349,7 +349,7 @@ final class Book: ObservableObject {
                 idea = input.text
                 detail = input.detail
                 eraMode = input.eraMode
-            case .turn, .rewrite, .suggestions:
+            case .turn, .rewrite, .suggestions, .interlude:
                 draft = input.text
                 direction = input.direction ?? ""
                 rewriteDirection = input.rewriteDirection ?? ""

@@ -203,6 +203,7 @@ struct SceneReader: View {
                         Dialogue(text: AttributedString(scene.prompt), cast: cast, player: true)
                     }
                     Dialogue(text: AttributedString(scene.reply), cast: cast)
+                    InterludeShelf(book: book, first: turn, through: turn)
                     DisclosureGroup("この場面の要約") {
                         Text(scene.recap).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
                     }

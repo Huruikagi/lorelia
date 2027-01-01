@@ -5,11 +5,13 @@ struct SharedHistory {
     let local: LocalStory
     let story: StorySnapshot
     let through: UInt32
+    let book: Book?
 
-    init?(local: LocalStory?, story: StorySnapshot?, turn: UInt32? = nil, before: Bool = false) {
+    init?(local: LocalStory?, story: StorySnapshot?, turn: UInt32? = nil, before: Bool = false, book: Book? = nil) {
         guard let local, let story, story.opening != nil else { return nil }
         let cutoff = turn ?? story.turnCount
         guard cutoff <= story.turnCount, !before || cutoff > 0 else { return nil }
+        self.book = book
         self.local = local
         self.story = story
         self.through = before ? cutoff - 1 : cutoff

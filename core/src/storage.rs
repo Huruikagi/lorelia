@@ -213,6 +213,13 @@ impl StoryStore {
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS interludes (
+                scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                person TEXT NOT NULL, name TEXT NOT NULL, since TEXT NOT NULL, at TEXT NOT NULL,
+                report TEXT NOT NULL, body TEXT,
+                PRIMARY KEY(scene,person)
+            );
+            CREATE INDEX IF NOT EXISTS interludes_by_person ON interludes(person,scene);
             CREATE TABLE IF NOT EXISTS knowledge (
                 scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
                 person TEXT NOT NULL, topic TEXT NOT NULL, kind TEXT NOT NULL,

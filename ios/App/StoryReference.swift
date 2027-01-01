@@ -160,7 +160,7 @@ struct SceneLinks: ViewModifier {
                 return .handled
             })
             .sheet(item: $article) { item in
-                ArticleSheet(item: item, memories: SharedHistory(local: book.local, story: story, turn: item.turn))
+                ArticleSheet(item: item, memories: SharedHistory(local: book.local, story: story, turn: item.turn, book: book))
             }
     }
 }

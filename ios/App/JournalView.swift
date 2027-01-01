@@ -110,7 +110,7 @@ struct JournalView: View {
                 switch route {
                 case .calendar:
                     if let state = book.story, let clock = state.world?.timeline {
-                        StoryCalendar(local: local, revision: state.revision, clock: clock)
+                        StoryCalendar(book: book, local: local, revision: state.revision, clock: clock)
                             .toolbar {
                                 ToolbarItem(placement: .confirmationAction) {
                                     Button("閉じる") { dismiss() }

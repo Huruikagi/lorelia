@@ -17,6 +17,8 @@ pub(crate) const GUIDE: &str = r#"
 "happened":[{"id":2,"hidden":"不在の旧宿を追っ手が捜索した"},{"id":1,"evidence":"扉が叩かれた","stop":true}]
 毎回、休息・移動を含め末尾atまでに達する予約を時刻順に一度ずつ必ず処理。時刻前の発生や素通りは禁止。本人が対応すべき最初の場面で止め、stop:true、末尾atはその予定時刻。同時刻の分も処理。見届けてそのまま先に進める出来事だけstop:falseを明記。目にした出来事はevidenceに今回の本文を160字以内で直接引用。別の場所などで知らない結果は代わりにhiddenに120字以内で書く。自動で非公開記録に入るのでsecretsに重複登録せず、後で手紙や痕跡などから判明したらrevealsで明かす。
 "away":[{"person":"人物id","goal":"港で聞き込み","place":"波止場","progress":"船員から荷主の名を聞いた"}],"returned":["合流した人物id"]
+"interludes":[{"person":"合流した人物id","evidence":"リゼ「港で船員に会って、荷主の名前を聞いたよ」"}]
+別行動を終えた本人が今回、期間中の行動や結果を主人公に具体的に報告したときだけ、returnedと一緒に幕間用のinterludesを付ける。evidenceは今回の本文から本人の名前で始まる報告の台詞か地の文をそのまま1行240字以内で引用。判明した場所・行動・結果を含め、挨拶だけ、単なる帰還、未公開の行動・経緯、嘘や憶測は対象外。幕間自体は書かない。
 別行動する重要なNPCだけ最大8人。別れた時点と時間が大きく進む時・再登場時に必要な人だけ更新。goalは本人の目的80字、placeは現在地40字、progressは未公開の手がかり・進展を上書きで引き継ぎ160字まで（なければ空文字）。前回atから今回末までの経過だけ進める。直後は未達。本人の認識と移動・調査時間に従い、失敗、足止め、方針変更も扱う。確定した到着等はeventsに一度だけ予約しwhoに本人を含め、発生時に同じ結果をawayかreturnedに反映。再会、噂等で伝わった分だけ公開し、終了時はreturnedで外し、残る未公開の発見はsecretsに引き継ぐ。
 "#;
 
@@ -63,7 +65,19 @@ pub(crate) struct Activity {
     #[serde(default)]
     progress: String,
     #[serde(default)]
+    since: String,
+    #[serde(default)]
     at: String,
+}
+
+impl Activity {
+    fn start(&self) -> &str {
+        if self.since.is_empty() {
+            &self.at
+        } else {
+            &self.since
+        }
+    }
 }
 
 #[derive(Default)]
@@ -73,6 +87,7 @@ pub(crate) struct Patch {
     pub happened: Vec<Outcome>,
     pub away: Vec<Activity>,
     pub returned: Vec<String>,
+    pub interludes: serde_json::Value,
     pub pause: String,
 }
 
@@ -228,8 +243,11 @@ impl Agenda {
             }
             update.person = id.into();
             update.at.clone_from(&world.timeline.at);
+            // Always derive the period from the story clock, ignoring model timestamps.
+            update.since.clone_from(&update.at);
             if let Some(old) = self.away.iter_mut().find(|a| a.person == update.person) {
                 if update.at > old.at {
+                    update.since = old.start().to_owned();
                     *old = update;
                 }
             } else if self.away.len() < 8 {
@@ -352,6 +370,33 @@ impl Patch {
             })
             .map(|e| e.what.clone())
             .collect();
+        if let Some(reports) = self.interludes.as_array() {
+            for report in reports.iter().take(8) {
+                let Some(id) = report["person"].as_str().and_then(|key| person(world, key)) else {
+                    continue;
+                };
+                if !self
+                    .returned
+                    .iter()
+                    .any(|key| person(world, key) == Some(id))
+                {
+                    continue;
+                }
+                if let Some(activity) = state.away.iter().find(|a| a.person == id)
+                    && let Some(evidence) = report["evidence"].as_str()
+                {
+                    crate::interlude::record(
+                        db,
+                        scene,
+                        world,
+                        id,
+                        activity.start(),
+                        public[0],
+                        evidence,
+                    )?;
+                }
+            }
+        }
         let updated = state.advance(world, self.away, self.returned);
         state.resolve(world, self.happened, public[0], secrets, &updated)?;
         let private: Vec<_> = state

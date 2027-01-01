@@ -51,16 +51,19 @@ private extension CalendarKind {
 }
 
 struct StoryCalendar: View {
+    let book: Book
     let local: LocalStory
     let revision: String
     let clock: Timeline
     private let today: CalendarCursor
     @State private var cursor: CalendarCursor
     @State private var month: StoryMonth?
+    @State private var readings: [UInt32: [Interlude]] = [:]
     @State private var failed = false
     @State private var retry = 0
 
-    init(local: LocalStory, revision: String, clock: Timeline) {
+    init(book: Book, local: LocalStory, revision: String, clock: Timeline) {
+        self.book = book
         self.local = local
         self.revision = revision
         self.clock = clock
@@ -188,6 +191,9 @@ struct StoryCalendar: View {
             let entry = list[i]
             if let turn = entry.turn {
                 NavigationLink(value: JournalRoute.scene(turn)) { item(entry, link: true) }.buttonStyle(.plain)
+                if let items = readings[turn] {
+                    InterludeLinks(book: book, revision: revision, items: items, showReport: true)
+                }
             } else if let thread = entry.thread {
                 NavigationLink(value: JournalRoute.timeline(thread)) { item(entry, link: true) }.buttonStyle(.plain)
             } else if entry.at > clock.at {
@@ -228,7 +234,13 @@ struct StoryCalendar: View {
             failed = false
             do {
                 let result = try await local.calendar(revision: revision, year: cursor.year, month: cursor.month)
+                let turns = result.entries.compactMap(\.turn)
+                var items: [Interlude] = []
+                if let first = turns.min(), let last = turns.max() {
+                    items = try await local.interludes(revision, first: first, through: last)
+                }
                 try Task.checkCancellation()
+                readings = Dictionary(grouping: items, by: \.turn)
                 month = result
             } catch {
                 if !Task.isCancelled { month = nil; failed = true }

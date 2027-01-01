@@ -41,6 +41,219 @@ fn context(db: &StoryStore, state: &StorySnapshot) -> String {
     next(db, state).request().input[0].content.clone()
 }
 #[test]
+fn interlude_uses_only_the_disclosed_report_and_stays_on_its_branch() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let away = json!({"person":"リゼ","place":"秘密の倉庫","goal":"潜入","progress":"密偵の指輪を隠した","since":"0010-01-01 00:00"});
+    let s = start(&db, json!({"away":[away]}));
+    let s = db
+        .commit_scene(
+            next(&db, &s),
+            scene(DUE, "宿で待つ", json!({"away":[away]})),
+        )
+        .unwrap();
+    let s = db.checkpoint(s.revision, "合流前".into()).unwrap();
+    let slot = db.checkpoints(s.world_id.clone().unwrap()).unwrap()[0]
+        .id
+        .clone();
+    let report = "リゼ「港で船員を見つけて、荷主の名前を聞いたよ」";
+    let s=db.commit_scene(next(&db,&s),scene(LATER,&format!("主人公だけの秘密。\n{report}"),
+        json!({"returned":["リゼ"],"interludes":[{"person":"リゼ","evidence":report},{"person":"リゼ","evidence":report}]}))).unwrap();
+    let list = |db: &StoryStore, s: &StorySnapshot| {
+        db.interludes(s.revision.clone(), 0, 99, None).unwrap()
+    };
+    let items = list(&db, &s);
+    assert_eq!(items.len(), 1);
+    let i = &items[0];
+    assert_eq!(
+        (&*i.since, &*i.at, i.turn, i.saved),
+        (BEFORE, LATER, 2, false)
+    );
+    assert!(
+        db.interludes(s.revision.clone(), 0, 1, None)
+            .unwrap()
+            .is_empty()
+    );
+    assert!(
+        db.interludes(s.revision.clone(), 2, 2, Some("門番".into()))
+            .unwrap()
+            .is_empty()
+    );
+    let plan = db
+        .plan_interlude(s.revision.clone(), 2, i.person.clone())
+        .unwrap();
+    assert_eq!(plan.input.len(), 1);
+    assert!(plan.input[0].content.contains(report));
+    for hidden in ["主人公だけ", "秘密の倉庫", "潜入", "密偵の指輪", "0010-"] {
+        assert!(!format!("{plan:?}").contains(hidden));
+    }
+    let before = context(&db, &s);
+    let text = "船員の革靴が、潮に濡れた石畳を鳴らした。";
+    for bad in [
+        "",
+        "【記録】{}",
+        "話\n【秘密】",
+        "【検索】",
+        "{\"away\":[]}",
+    ] {
+        assert!(
+            db.save_interlude(s.revision.clone(), 2, i.person.clone(), bad.into())
+                .is_err()
+        );
+    }
+    assert_eq!(
+        db.save_interlude(s.revision.clone(), 2, i.person.clone(), text.into())
+            .unwrap(),
+        text
+    );
+    assert!(
+        db.save_interlude(s.revision.clone(), 2, i.person.clone(), "上書き".into())
+            .is_err()
+    );
+    let db = open(&dir);
+    assert!(list(&db, &s)[0].saved);
+    assert_eq!(
+        db.interlude_text(s.revision.clone(), 2, i.person.clone())
+            .unwrap()
+            .unwrap(),
+        text
+    );
+    assert!(
+        db.plan_interlude(s.revision.clone(), 2, i.person.clone())
+            .is_err()
+    );
+    assert_eq!(db.snapshot().unwrap(), s);
+    assert_eq!(context(&db, &s), before);
+    assert!(
+        db.history(s.revision.clone(), 2, "革靴".into())
+            .unwrap()
+            .is_empty()
+    );
+    let saved = db.checkpoint(s.revision.clone(), "帰還".into()).unwrap();
+    let back = db
+        .checkpoints(saved.world_id.clone().unwrap())
+        .unwrap()
+        .into_iter()
+        .find(|s| s.id != slot)
+        .unwrap()
+        .id;
+    let alt = db
+        .commit_scene(
+            db.rewrite(saved.revision).unwrap(),
+            scene(LATER, "別の結末", json!({})),
+        )
+        .unwrap();
+    assert!(list(&db, &alt).is_empty());
+    let restored = db.restore(alt.revision, back).unwrap();
+    assert_eq!(
+        db.interlude_text(restored.revision.clone(), 2, i.person.clone())
+            .unwrap()
+            .unwrap(),
+        text
+    );
+    let prior = db.restore(restored.revision, slot).unwrap();
+    assert!(list(&db, &prior).is_empty());
+    assert!(
+        db.interlude_text(prior.revision, 2, i.person.clone())
+            .is_err()
+    );
+    assert_eq!(
+        db.save_interlude(s.revision, 2, i.person.clone(), text.into()),
+        Err(StoryError::Conflict)
+    );
+}
+
+#[test]
+fn a_return_alone_or_unverifiable_metadata_never_offers_an_interlude() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let said = "リゼ「港にいた船員に聞いてみたよ」";
+    let report = json!({"person":"リゼ","evidence":said});
+    for (at, body, fields) in [
+        (
+            DUE,
+            "合流した。",
+            json!({"returned":["リゼ"],"interludes":[report]}),
+        ),
+        (DUE, said, json!({"interludes":[report]})),
+        (DUE, said, json!({"returned":["リゼ"]})),
+        (
+            DUE,
+            said,
+            json!({"returned":["リゼ","門番"],"interludes":[null,{"person":"門番","evidence":said}]}),
+        ),
+        (
+            BEFORE,
+            said,
+            json!({"returned":["リゼ"],"interludes":[report]}),
+        ),
+    ] {
+        let s = start(
+            &db,
+            json!({"away":[{"person":"リゼ","place":"港","goal":"調査"}]}),
+        );
+        let s = db
+            .commit_scene(next(&db, &s), scene(at, body, fields))
+            .unwrap();
+        assert!(db.interludes(s.revision, 0, 99, None).unwrap().is_empty());
+    }
+}
+
+#[test]
+fn two_people_reporting_together_have_independent_readings() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let start = start(
+        &db,
+        json!({"away":[
+            {"person":"リゼ","place":"港","goal":"船員を探す"},
+            {"person":"門番","place":"城","goal":"伝令を探す"}
+        ]}),
+    );
+    let first = "リゼ「港で船員を見つけたよ」";
+    let second = "門番「城で伝令に会えました」";
+    let state = db
+        .commit_scene(
+            next(&db, &start),
+            scene(
+                DUE,
+                &format!("{first}\n{second}"),
+                json!({
+                    "returned":["リゼ","門番"], "interludes":[
+                        {"person":"門番","evidence":first},
+                        {"person":"リゼ","evidence":format!("{first}\n{second}")},
+                        {"person":"リゼ","evidence":first},
+                        {"person":"門番","evidence":second}
+                    ]
+                }),
+            ),
+        )
+        .unwrap();
+    let items = db.interludes(state.revision.clone(), 1, 1, None).unwrap();
+    assert_eq!(items.len(), 2);
+    let friend = items.iter().find(|i| i.name == "リゼ").unwrap();
+    assert_eq!(friend.report, first);
+    let guard = items.iter().find(|i| i.name == "門番").unwrap();
+    assert_eq!(guard.report, second);
+    let plan = db
+        .plan_interlude(state.revision.clone(), 1, friend.person.clone())
+        .unwrap();
+    assert!(!plan.input[0].content.contains("伝令"));
+    db.save_interlude(
+        state.revision.clone(),
+        1,
+        friend.person.clone(),
+        "リゼの物語".into(),
+    )
+    .unwrap();
+    assert!(
+        db.interlude_text(state.revision, 1, guard.person.clone())
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[test]
 fn due_minute_stop_and_rewind_use_the_saved_path() {
     let dir = tempfile::tempdir().unwrap();
     let db = open(&dir);

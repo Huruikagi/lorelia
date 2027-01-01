@@ -17,7 +17,7 @@ struct InterruptedGeneration: Codable {
         self.revision = revision
         self.kind = kind
         self.text = text
-        let playing = kind == .turn || kind == .rewrite || kind == .suggestions
+        let playing = kind == .turn || kind == .rewrite || kind == .suggestions || kind == .interlude
         self.direction = playing ? direction : nil
         self.rewriteDirection = playing ? rewriteDirection : nil
         era = eraMode == .named ? "named" : eraMode == .plain ? "plain" : nil
@@ -89,6 +89,26 @@ actor LocalStory {
     func calendar(revision: String, year: Int, month: Int) throws -> StoryMonth {
         try Task.checkCancellation()
         return try database().calendarMonth(revision: revision, year: UInt32(year), month: UInt32(month))
+    }
+
+    func interludes(_ revision: String, first: UInt32, through: UInt32, person: String? = nil) throws -> [Interlude] {
+        try Task.checkCancellation()
+        return try database().interludes(revision: revision, first: first, through: through, person: person)
+    }
+
+    func reading(_ revision: String, _ item: Interlude) throws -> String? {
+        try database().interludeText(revision: revision, turn: item.turn, person: item.person)
+    }
+
+    func planReading(_ revision: String, _ item: Interlude) throws -> Generation {
+        try Task.checkCancellation()
+        return try database().planInterlude(revision: revision, turn: item.turn, person: item.person)
+    }
+
+    func finishReading(_ revision: String, _ item: Interlude, stream: StoryStream) throws -> String {
+        try Task.checkCancellation()
+        guard stream.completed else { throw Failure("幕間の生成が完了しなかったため、保存しませんでした。") }
+        return try database().saveInterlude(revision: revision, turn: item.turn, person: item.person, response: stream.text)
     }
 
     func journal(_ state: StorySnapshot) throws -> StoryJournal {

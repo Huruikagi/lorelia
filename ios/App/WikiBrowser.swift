@@ -49,7 +49,7 @@ struct WikiBrowser: View {
     var recordTurn: UInt32? = nil
     private var memories: SharedHistory? {
         guard record == nil || recordTurn != nil else { return nil }
-        return SharedHistory(local: book.local, story: book.story, turn: recordTurn, before: before)
+        return SharedHistory(local: book.local, story: book.story, turn: recordTurn, before: before, book: book)
     }
     @State private var before = false
     @Environment(\.dismiss) private var dismiss
@@ -256,6 +256,9 @@ struct WikiArticle: View {
                     if let memories, page.category == "人物", page.id != world.player {
                         SharedHistoryCard(history: memories, world: world, person: page)
                             .id([memories.story.revision, String(memories.through), world.player, page.id])
+                        if let book = memories.book {
+                            InterludeShelf(book: book, first: 0, through: memories.through, person: page.id)
+                        }
                     }
                     if page.category == "人物" {
                         Button("画像生成用の文章をコピー", systemImage: "doc.on.doc") { showingPrompt = true }

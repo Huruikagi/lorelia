@@ -105,6 +105,26 @@ extension Book {
         }
     }
 
+    func readInterlude(_ item: Interlude, revision: String, onSaved: @escaping (String) -> Void) {
+        guard canGenerate, let local, story?.revision == revision else { return }
+        run("幕間を描いています", generation: .interlude) {
+            if let text = try await local.reading(revision, item) {
+                onSaved(text)
+                return
+            }
+            let request = try await local.planReading(revision, item)
+            // Leave the main scene's measurements and transcript untouched.
+            let previous = self.metrics
+            defer { self.metrics = previous }
+            let stream = try await self.generate(request, showText: false)
+            do {
+                onSaved(try await local.finishReading(revision, item, stream: stream))
+            } catch StoryError.InvalidRecord {
+                throw Failure("幕間の本文を読み取れなかったため、保存しませんでした。")
+            }
+        }
+    }
+
     func suggest() {
         guard canGenerate, reading, let local, let story else { return }
         run("候補を考えています", generation: .suggestions) {

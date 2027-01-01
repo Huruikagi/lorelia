@@ -373,6 +373,64 @@ final class WikiTests: XCTestCase {
         return state
     }
 
+    private func interludeFixture(_ local: LocalStory) async throws -> (StorySnapshot, Interlude) {
+        let empty = try await local.load()
+        var world = try sample()
+        var friend = world.pages[0]
+        friend.id = UUID().uuidString
+        friend.title = "リゼ"
+        friend.avatar = avatarPresets()[2]
+        world.replacePage(friend)
+        world.timeline.era = "星航暦"
+        world.timeline.at = "0042-04-12 09:00"
+        let draft = try await local.save(empty, world: world)
+        let opening = try await local.prepare(draft)
+        let start = try await local.finish(opening, stream: StoryStream(text: """
+        リゼは港へ聞き込みに出かけた。
+        【記録】
+        {"at":"0042-04-12 09:00","summary":"宿","entries":[],"rules":[],
+         "away":[{"person":"リゼ","goal":"船員を探す","place":"港","progress":"隠し通路を発見した"}]}
+        """, completed: true))
+        let turn = try await local.prepare(start, text: "宿でリゼを待つ。")
+        let state = try await local.finish(turn, stream: StoryStream(text: """
+        西日が差し込むころ、リゼが宿に帰ってきた。
+        リゼ「港であの船員を見つけたよ。明日の朝、船を出すって」
+        【記録】
+        {"at":"0042-04-12 16:30","summary":"リゼと合流","entries":[],"rules":[],"returned":["リゼ"],
+         "interludes":[{"person":"リゼ","evidence":"リゼ「港であの船員を見つけたよ。明日の朝、船を出すって」"}]}
+        """, completed: true))
+        let items = try await local.interludes(state.revision, first: 1, through: 1)
+        return (state, try XCTUnwrap(items.first))
+    }
+
+    func testInterludeIsOptionalAndOnlyCompletedTextIsCached() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "side", root: root)
+        let (state, item) = try await interludeFixture(local)
+        let plan = try await local.planReading(state.revision, item)
+        XCTAssertTrue(plan.input[0].content.contains("船員"))
+        XCTAssertFalse(plan.input[0].content.contains("隠し通路"))
+        XCTAssertTrue(item.period(era: "星航暦").contains("09:00 〜 16:30"))
+        let before = try await local.interludes(state.revision, first: 0, through: 0, person: item.person)
+        XCTAssertTrue(before.isEmpty)
+        do {
+            _ = try await local.finishReading(state.revision, item, stream: StoryStream(text: "途中"))
+            XCTFail("Saved partial interlude")
+        } catch is Failure {}
+        let partial = try await local.reading(state.revision, item)
+        XCTAssertNil(partial)
+        let story = "船員を見つけたとき、リゼは息を切らしていた。"
+        _ = try await local.finishReading(state.revision, item, stream: StoryStream(text: story, completed: true))
+        let reopened = LocalStory(subject: "side", root: root)
+        let saved = try await reopened.reading(state.revision, item)
+        XCTAssertEqual(saved, story)
+        let same = try await reopened.load()
+        XCTAssertEqual(same.revision, state.revision)
+        XCTAssertEqual(same.turnCount, state.turnCount)
+        XCTAssertEqual(same.world?.timeline.at, state.world?.timeline.at)
+    }
+
     private func calendarFixture(_ local: LocalStory) async throws -> StorySnapshot {
         let empty = try await local.load()
         var world = try sample()
@@ -759,7 +817,31 @@ final class WikiTests: XCTestCase {
         calendarBook.local = calendarLocal
         calendarBook.display(try await calendarFixture(calendarLocal))
         let calendarPage = JournalView(book: calendarBook, local: calendarLocal, path: [.calendar])
+        let side = LocalStory(subject: "interlude-preview", root: root)
+        let (sideState, item) = try await interludeFixture(side)
+        let sideBook = Book(defaults: defaults)
+        sideBook.local = side
+        sideBook.display(sideState)
+        sideBook.consent = true
+        sideBook.applyCatalog([Model(slug: "preview", display_name: nil, visibility: nil)])
+        let savedSide = LocalStory(subject: "saved-interlude-preview", root: root)
+        let (savedState, savedItem) = try await interludeFixture(savedSide)
+        let savedBook = Book(defaults: defaults)
+        savedBook.local = savedSide
+        savedBook.display(savedState)
+        _ = try await savedSide.finishReading(savedState.revision, savedItem, stream: StoryStream(text: """
+        潮の匂いが、リゼの袖にまで染みついていた。何度も行き来した桟橋の先で、ようやく見覚えのある背中を見つけた。
+        「あの、船はいつ出るの？」
+        振り返った船員は、目を細めてこちらを見た。
+        「明日の朝だよ」
+        その一言を聞いたとたん、足の裏がじんと痛みだした。ずいぶん歩いたんだな、とリゼは思った。
+        """, completed: true))
         let screens: [(String, AnyView)] = [
+            ("interlude", AnyView(InterludeReader(book: sideBook, revision: sideState.revision, item: item))),
+            ("interlude-dark", AnyView(InterludeReader(book: savedBook, revision: savedState.revision, item: savedItem))),
+            ("interlude-scene", AnyView(StoryPage(book: sideBook, story: sideState, opening: try XCTUnwrap(sideState.opening))
+                .background(Color.paper).readingAppearance())),
+            ("calendar-interlude", AnyView(JournalView(book: sideBook, local: side, path: [.calendar]))),
             ("calendar", AnyView(calendarPage)),
             ("calendar-dark", AnyView(calendarPage)),
             ("calendar-advance", AnyView(JournalView(book: calendarBook, local: calendarLocal,
@@ -853,7 +935,7 @@ final class WikiTests: XCTestCase {
             let view = try XCTUnwrap(host.view)
             view.layoutIfNeeded()
             await Task.yield()
-            if name.hasPrefix("calendar") || ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
+            if name.hasPrefix("interlude") || name.hasPrefix("calendar") || ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
             if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
