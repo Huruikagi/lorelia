@@ -102,7 +102,10 @@ final class LocalStoryTests: XCTestCase {
         XCTAssertEqual(archived.before, opened.world)
         XCTAssertEqual(archived.after, played.world)
         let retry = try await db.prepare(played, rewrite: true)
-        let request = directScene(request: retry.request(), acting: .playerOnly, mismatch: .ask, direction: "")
+        let request = directScene(request: retry.request(), acting: .playerOnly, mismatch: .ask,
+                                  narration: Narration(length: .balanced, style: "台詞中心"), direction: "")
+        XCTAssertTrue(request.instructions.contains("400〜600字"))
+        XCTAssertTrue(request.input[0].content.contains("台詞中心"))
         XCTAssertEqual(request.input.last?.content, "出発する")
         XCTAssertTrue(request.instructions.contains("【確認】"))
         XCTAssertEqual(Book.clarification("【確認】本当に？"), "本当に？")

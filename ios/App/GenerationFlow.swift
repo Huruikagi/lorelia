@@ -120,6 +120,7 @@ extension Book {
               screen == .current else { return }
         let opening = story.opening == nil
         let text = draft
+        let preference = narration
         let direction = rewrite ? rewriteDirection : opening ? "" : self.direction
         guard (opening || rewrite || validTurn), direction.count <= 500 else { return }
         rewriting = rewrite
@@ -132,7 +133,11 @@ extension Book {
                 self.updateStory(state)
             }
             let turn = try await local.prepare(state, text: opening ? nil : text, rewrite: rewrite)
-            let request = directScene(request: turn.request(), acting: self.acting, mismatch: self.mismatch, direction: direction)
+            func directed(_ request: Generation) -> Generation {
+                directScene(request: request, acting: self.acting, mismatch: self.mismatch,
+                            narration: preference, direction: direction)
+            }
+            let request = directed(turn.request())
             var response = try await self.generate(request, showText: true)
             if response.text.trimmed.hasPrefix("【検索】") {
                 let searchMetrics = self.metrics
@@ -140,7 +145,7 @@ extension Book {
                 self.stage = "過去の場面と設定を検索中"
                 let found = try await local.lookup(turn, response: response.text)
                 self.stage = "記録を確かめて続きを生成中"
-                let followUp = directScene(request: found, acting: self.acting, mismatch: self.mismatch, direction: direction)
+                let followUp = directed(found)
                 response = try await self.generate(followUp, showText: true)
                 self.metrics = "検索の依頼\n" + searchMetrics + "\n\n検索後の応答\n" + self.metrics
             }

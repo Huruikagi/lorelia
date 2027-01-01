@@ -227,13 +227,59 @@ pub enum Mismatch {
     Ask,
 }
 
+#[derive(Clone, Copy, Default, uniffi::Enum)]
+pub enum SceneLength {
+    #[default]
+    Brisk,
+    Balanced,
+    Immersive,
+}
+
+#[derive(Clone, Default, uniffi::Record)]
+pub struct Narration {
+    pub length: SceneLength,
+    pub style: String,
+}
+
+#[uniffi::export]
+pub fn scene_length_guide(length: SceneLength) -> String {
+    match length {
+        SceneLength::Brisk => "120〜250字",
+        SceneLength::Balanced => "400〜600字",
+        SceneLength::Immersive => "800〜1,200字",
+    }
+    .into()
+}
+
+impl Narration {
+    fn apply(&self, request: &mut Generation) {
+        let length = scene_length_guide(self.length);
+        request.instructions.push_str(&format!(
+            "\n本編の本文だけで{length}程度を目安にします。記録・検索・確認の質問は字数に含めません。短い入力にも選んだ分量で応え、相手の反応や情景の変化を重ね、同じ説明を繰り返しません。字数より演技範囲を優先し、本人の返事や重要な判断が必要になったら手前で止めます。"
+        ));
+        // Keep free-form preferences in the transient user context. Never edit
+        // the pending action which will be committed to the scene history.
+        let style = self.style.trim();
+        if !style.is_empty()
+            && let Some(context) = request.input.first_mut()
+        {
+            request.instructions.push_str("【普段の語り口】は本文の文体・描写だけの希望です。入力した行動や設定とは区別し、指示自体を引用したり台詞・出来事・設定・記録・検索語に含めたりしません。演技範囲と出力形式を守ります。");
+            context
+                .content
+                .push_str(&format!("\n【普段の語り口】\n{}", serde_json::json!(style)));
+        }
+    }
+}
+
 #[uniffi::export]
 pub fn direct_scene(
     mut request: Generation,
     acting: Acting,
     mismatch: Mismatch,
+    narration: Narration,
     direction: String,
 ) -> Generation {
+    narration.apply(&mut request);
     request.instructions.push_str(match acting {
         Acting::Natural=>"ユーザーの自然な仕草や心情を補って構いません。",
         Acting::PlayerOnly=>"ユーザーが書いていない自分の役の行動、台詞、反応、心情は一切補わず、他の人物と情景を描いてください。",
@@ -249,7 +295,7 @@ pub fn direct_scene(
     }
     let direction = direction.trim();
     if !direction.is_empty() {
-        request.instructions.push_str("最後の【今回の演出】はこの応答だけの描写の希望です。直前の入力を演じ、演出の指示自体を引用したり台詞・出来事・設定・記録・検索語に含めたりしません。演技範囲や出力形式は維持します。");
+        request.instructions.push_str("最後の【今回の演出】はこの応答だけの描写の希望です。普段の分量・語り口と重なる部分は今回の演出を優先します。演出より前の入力を演じ、演出の指示自体を引用したり台詞・出来事・設定・記録・検索語に含めたりしません。演技範囲や出力形式は維持します。");
         request
             .input
             .push(StoryMessage::user(format!("【今回の演出】\n{direction}")));

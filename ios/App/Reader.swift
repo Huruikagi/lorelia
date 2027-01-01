@@ -116,6 +116,7 @@ struct Reader: View {
         Menu {
             Button("表示設定", systemImage: "textformat.size") { book.panel = .display }
             if book.local != nil {
+                Button("本編の分量と語り口", systemImage: "text.alignleft") { book.panel = .narration }
                 Button("直近の生成状況", systemImage: "chart.bar") { book.panel = .diagnostics }
             }
             Button("演技の設定", systemImage: "theatermasks") { book.panel = .preferences }

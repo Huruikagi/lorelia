@@ -468,6 +468,7 @@ fn suggestions_are_read_only_and_instructions_are_scoped() {
         turn.request(),
         Acting::PlayerOnly,
         Mismatch::Ask,
+        Narration::default(),
         String::new(),
     );
     assert!(request.instructions.contains("一切補わず"));
@@ -476,6 +477,7 @@ fn suggestions_are_read_only_and_instructions_are_scoped() {
         turn.request(),
         Acting::Natural,
         Mismatch::Describe,
+        Narration::default(),
         String::new(),
     );
     assert!(!default.instructions.contains("【確認】"));

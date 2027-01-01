@@ -110,6 +110,33 @@ final class GenerationTests: XCTestCase {
         XCTAssertEqual(cursor.selection(in: "新規"), NSRange(location: 2, length: 0))
     }
 
+    @MainActor func testNarrationPersistsPerAccountAndCanBeCleared() throws {
+        let suite = "narration-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let book = Book(defaults: defaults)
+        book.local = LocalStory(subject: "first")
+        let initial = Narration(length: .brisk, style: "")
+        XCTAssertEqual(book.narration, initial)
+        let preference = Narration(length: .immersive, style: "目線の変化で語る")
+        try book.saveNarration(preference)
+        let reopened = Book(defaults: defaults)
+        reopened.local = LocalStory(subject: "second")
+        XCTAssertEqual(reopened.narration, initial)
+        reopened.local = LocalStory(subject: "first")
+        XCTAssertEqual(reopened.narration, preference)
+        reopened.direction = "今回は短く"
+        reopened.beginInput(.turn)
+        reopened.endInput(committed: true)
+        XCTAssertEqual(reopened.narration, preference)
+        XCTAssertThrowsError(try reopened.saveNarration(Narration(length: .brisk, style: String(repeating: "夜", count: 1001))))
+        XCTAssertEqual(reopened.narration, preference)
+        try reopened.saveNarration(Narration(length: .balanced, style: "　\n "))
+        XCTAssertEqual(book.narration, Narration(length: .balanced, style: ""))
+        try reopened.saveNarration(initial)
+        XCTAssertEqual(book.narration, initial)
+    }
+
     @MainActor func testPerformanceAndDirectionHaveDifferentLifetimes() {
         let book = Book()
         XCTAssertTrue(PerformanceCue.valid("従来の自由入力"))

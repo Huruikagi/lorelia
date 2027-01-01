@@ -29,8 +29,15 @@ fn direction_is_ephemeral_and_rewrite_keeps_only_the_performance() {
     let turn = db
         .prepare(db.snapshot().unwrap().revision, prompt.into())
         .unwrap();
-    let direct =
-        |request, text: &str| direct_scene(request, Acting::PlayerOnly, Mismatch::Ask, text.into());
+    let direct = |request, text: &str| {
+        direct_scene(
+            request,
+            Acting::PlayerOnly,
+            Mismatch::Ask,
+            Narration::default(),
+            text.into(),
+        )
+    };
     let follow = db
         .lookup(turn.clone(), r#"【検索】["手紙"]"#.into())
         .unwrap();
@@ -66,6 +73,72 @@ fn direction_is_ephemeral_and_rewrite_keeps_only_the_performance() {
     assert!(next.input.iter().all(|m| !m.content.contains("沈黙を描く")));
     let history = db.history(saved.revision, 1, "手紙".into()).unwrap();
     assert_eq!(history[0].prompt, prompt);
+}
+
+#[test]
+fn narration_is_scoped_to_scene_requests_including_lookups_and_rewrites() {
+    let db = fixture();
+    let state = db.snapshot().unwrap();
+    let opening = db.rewrite(state.revision.clone()).unwrap();
+    let turn = db
+        .prepare(state.revision.clone(), "手紙を差し出す".into())
+        .unwrap();
+    let lookup = db
+        .lookup(turn.clone(), r#"【検索】["手紙"]"#.into())
+        .unwrap();
+    let style = "指先と視線で心情を描く";
+    let once = "今回は手紙の文面だけを短く";
+    let direct = |request, length, style: &str, direction: &str| {
+        direct_scene(
+            request,
+            Acting::PlayerOnly,
+            Mismatch::Ask,
+            Narration {
+                length,
+                style: style.into(),
+            },
+            direction.into(),
+        )
+    };
+    for original in [opening.request(), turn.request(), lookup] {
+        let brisk = direct(original.clone(), SceneLength::default(), "  \n ", "");
+        assert!(brisk.instructions.contains("120〜250字"));
+        assert!(!brisk.instructions.contains("普段の語り口"));
+        assert_eq!(brisk.input, original.input);
+        let medium = direct(original.clone(), SceneLength::Balanced, style, "");
+        assert!(medium.instructions.contains("400〜600字"));
+        assert!(!medium.instructions.contains("120〜250字"));
+        assert_eq!(medium.input.len(), original.input.len());
+        let long = direct(original, SceneLength::Immersive, style, once);
+        assert!(long.instructions.contains("800〜1,200字"));
+        assert!(long.instructions.contains("今回の演出を優先"));
+        assert!(long.instructions.contains("一切補わず"));
+        assert!(!long.instructions.contains("120〜250字"));
+        assert!(!long.instructions.contains(style));
+        assert_eq!(long.input[0].content.matches(style).count(), 1);
+        assert!(long.input.last().unwrap().content.ends_with(once));
+    }
+    let saved = db
+        .commit_scene(turn, response("封筒を受け取る。", "手紙を渡した。"))
+        .unwrap();
+    for pending in [
+        db.rewrite(saved.revision.clone()).unwrap(),
+        db.prepare(saved.revision.clone(), "待つ".into()).unwrap(),
+    ] {
+        let next = direct(pending.request(), SceneLength::Immersive, style, "");
+        assert!(next.input[0].content.contains(style));
+        assert!(!format!("{next:?}").contains(once));
+    }
+    let suggestions = db.suggest(saved.revision.clone()).unwrap();
+    assert!(!suggestions.instructions.contains("800〜1,200字"));
+    for private in [style, once] {
+        assert!(!format!("{suggestions:?}{saved:?}").contains(private));
+        assert!(
+            db.history(saved.revision.clone(), 1, private.into())
+                .unwrap()
+                .is_empty()
+        );
+    }
 }
 
 #[test]

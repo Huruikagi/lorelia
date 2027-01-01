@@ -65,7 +65,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
-        case library, saves, preferences, display, suggestions, diagnostics, performance, rewrite
+        case library, saves, preferences, narration, display, suggestions, diagnostics, performance, rewrite
         var id: String { rawValue }
     }
     var creating: Bool { story?.world == nil || screen == .newWorld }
@@ -85,6 +85,39 @@ final class Book: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+    }
+
+    private var narrationKey: String? { local.map { "narration." + $0.accountKey } }
+
+    var narration: Narration {
+        guard let key = narrationKey, let saved = defaults.dictionary(forKey: key) else {
+            return Narration(length: .brisk, style: "")
+        }
+        let length: SceneLength
+        switch saved["length"] as? String {
+        case "immersive": length = .immersive
+        case "balanced": length = .balanced
+        default: length = .brisk
+        }
+        return Narration(length: length, style: saved["style"] as? String ?? "")
+    }
+
+    func saveNarration(_ preference: Narration) throws {
+        guard let key = narrationKey, preference.style.count <= Narration.styleLimit else {
+            throw Failure("語り口を保存できませんでした。")
+        }
+        let length: String
+        switch preference.length {
+        case .brisk: length = "brisk"
+        case .balanced: length = "balanced"
+        case .immersive: length = "immersive"
+        }
+        let style = preference.style.trimmed
+        if style.isEmpty && preference.length == .brisk {
+            defaults.removeObject(forKey: key)
+        } else {
+            defaults.set(["length": length, "style": style], forKey: key)
+        }
     }
 
     private var traceKey: String? { local.map { "generation." + $0.accountKey } }

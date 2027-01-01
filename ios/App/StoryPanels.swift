@@ -10,6 +10,7 @@ struct StoryPanel: View {
                 switch panel {
                 case .library: LibraryView(book: book, saves: false)
                 case .saves: LibraryView(book: book, saves: true)
+                case .narration: NarrationSettings(book: book, draft: book.narration)
                 case .preferences: PerformanceSettings(book: book)
                 case .display: DisplaySettings()
                 case .diagnostics: GenerationDiagnostics(trace: book.lastTrace)

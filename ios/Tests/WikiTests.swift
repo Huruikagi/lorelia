@@ -415,12 +415,15 @@ final class WikiTests: XCTestCase {
         let boy = try XCTUnwrap(mobStyles().first { $0.name == "少年" })
         let preview = DialoguePreview().padding(18).background(Color.paper).readingAppearance()
         let journalLocal = LocalStory(subject: "journal-preview", root: root)
-        let journalBook = Book()
+        let journalBook = Book(defaults: defaults)
         journalBook.local = journalLocal
         let journalState = try await journalFixture(journalLocal)
         journalBook.display(journalState)
+        try journalBook.saveNarration(Narration(length: .immersive, style: "会話は軽快に。気持ちは直接説明せず、目線や指先の動き、返事までの間で伝えてほしい。"))
         let screens: [(String, AnyView)] = [
             ("default", AnyView(preview)),
+            ("narration", AnyView(StoryPanel(book: book, panel: .narration))),
+            ("narration-dark", AnyView(StoryPanel(book: journalBook, panel: .narration))),
             ("alignment-dark", AnyView(alignment)),
             ("journal", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil))),
             ("journal-pins", AnyView(JournalView(book: journalBook, local: journalLocal, source: nil, tab: .pins))),
@@ -499,7 +502,7 @@ final class WikiTests: XCTestCase {
             if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
-            if name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
+            if name.hasPrefix("narration") || name.hasPrefix("settings") || name.hasPrefix("reading") || dark {
                 try await Task.sleep(for: .milliseconds(250))
                 XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")
             }
