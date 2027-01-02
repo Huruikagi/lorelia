@@ -216,6 +216,9 @@ struct SceneReader: View {
                             catch { failed = true }
                         }
                     }
+                    NavigationLink(value: JournalRoute.branch(turn)) {
+                        Label("ここから別の世界を作る", systemImage: "arrow.triangle.branch")
+                    }.disabled(book.busy)
                 } else if !failed {
                     ProgressView()
                 }

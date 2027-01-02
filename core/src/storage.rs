@@ -50,6 +50,8 @@ pub struct LibraryItem {
     pub started: bool,
     pub turns: u32,
     pub modified: i64,
+    pub branch_turn: Option<u32>,
+    pub branch_name: Option<String>,
 }
 
 #[derive(uniffi::Object)]
@@ -170,6 +172,8 @@ impl StoryStore {
                 started: row.get(4)?,
                 turns: row.get(5)?,
                 modified: row.get(6)?,
+                branch_turn: row.get(7)?,
+                branch_name: row.get(8)?,
             })
         }
         Ok(items)
@@ -204,7 +208,15 @@ impl StoryStore {
             _ => return Err(StoryError::Unsupported),
         }
         tx.execute_batch(
-            "CREATE TABLE IF NOT EXISTS scene_times (
+            "CREATE TABLE IF NOT EXISTS branches (
+                book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE,
+                ordinal INTEGER NOT NULL, name TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS scene_journals (
+                scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS scene_times (
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 at TEXT NOT NULL
             );
@@ -267,8 +279,9 @@ impl StoryStore {
             "SELECT id,world,NULL,
                     (SELECT reply FROM turns t JOIN scenes s ON s.id=t.scene WHERE t.book=b.id ORDER BY ordinal DESC LIMIT 1),
                     EXISTS(SELECT 1 FROM turns WHERE book=b.id),
-                    coalesce((SELECT max(ordinal) FROM turns WHERE book=b.id),0),modified
-             FROM books b ORDER BY modified DESC,rowid DESC",
+                    coalesce((SELECT max(ordinal) FROM turns WHERE book=b.id),0),modified,
+                    f.ordinal,f.name
+             FROM books b LEFT JOIN branches f ON f.book=b.id ORDER BY modified DESC,b.rowid DESC",
             None,
         )
     }
@@ -355,14 +368,12 @@ impl StoryStore {
             )
             .optional()?
             .ok_or(StoryError::Conflict)?;
-        let raw =
-            miniz_oxide::inflate::decompress_to_vec(&data).map_err(|_| StoryError::Storage)?;
-        serde_json::from_slice(&raw).map_err(|_| StoryError::Storage)
+        SceneRecord::decode(&data)
     }
 
     pub fn checkpoints(&self, book: String) -> Result<Vec<LibraryItem>> {
         self.list(
-            "SELECT id,world,name,preview,1,turn_count,modified
+            "SELECT id,world,name,preview,1,turn_count,modified,NULL,NULL
              FROM checkpoints WHERE book=?1 ORDER BY rowid DESC",
             Some(book),
         )

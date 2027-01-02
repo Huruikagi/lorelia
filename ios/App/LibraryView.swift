@@ -32,7 +32,7 @@ struct LibraryView: View {
                     Button { book.beginNewWorld() } label: {
                         Label("新しい世界を作る", systemImage: "plus").padding(.vertical, 6).frame(maxWidth: .infinity)
                     }.buttonStyle(.borderedProminent).foregroundStyle(Color.onAccent)
-                    Text("設定をコピーすると、本編を始める前の設定から別の物語を作れます。")
+                    Text("最初から遊ぶなら「設定をコピー」。途中から別の展開を試すなら「軌跡」の履歴で場面を開きます。")
                         .font(.footnote).foregroundStyle(.secondary)
                 }
                 if error {
@@ -81,6 +81,16 @@ struct LibraryView: View {
                 Text(Date(timeIntervalSince1970: TimeInterval(item.modified)), format: .dateTime.month().day().hour().minute())
             }.font(.caption).foregroundStyle(.secondary)
             Text(item.title).font(.title3.bold())
+            if let turn = item.branchTurn {
+                Label {
+                    VStack(alignment: .leading, spacing: 3) {
+                        if let name = item.branchName, !name.isEmpty { Text(name).font(.subheadline.bold()) }
+                        Text("\(turnLabel(turn))から分岐").font(.caption)
+                    }
+                } icon: { Image(systemName: "arrow.triangle.branch") }
+                .foregroundStyle(Color.pine).padding(.vertical, 6).padding(.horizontal, 10)
+                .background(Color.pine.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+            }
             Label(item.player, systemImage: "person").font(.subheadline).lineLimit(2).foregroundStyle(Color.pine)
             Text(item.preview).lineLimit(2).font(.callout).foregroundStyle(.secondary)
             Divider()

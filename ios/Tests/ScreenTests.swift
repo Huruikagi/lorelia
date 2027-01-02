@@ -136,6 +136,11 @@ final class ScreenTests: XCTestCase {
         let trailBook = Book(defaults: defaults)
         trailBook.local = trailDB
         trailBook.display(try await StoryFixtures.longStory(trailDB, turns: 9))
+        let branchDB = LocalStory(subject: "branch-preview", root: root)
+        let branchBook = Book(defaults: defaults)
+        branchBook.local = branchDB
+        let original = try await StoryFixtures.longStory(branchDB, turns: 9)
+        branchBook.display(try await branchDB.apply(.branch(1, "約束を守る旅"), to: original))
         let openingDB = LocalStory(subject: "opening-preview", root: root)
         let openingBook = Book(defaults: defaults)
         openingBook.local = openingDB
@@ -259,6 +264,10 @@ final class ScreenTests: XCTestCase {
             ("index-dark", AnyView(WikiBrowser(book: book))),
             ("progress", AnyView(GenerationProgress(book: book).tint(.pine).background(Color.paper))),
             ("history", AnyView(JournalView(book: trailBook, local: trailDB))),
+            ("branch-scene", AnyView(JournalView(book: trailBook, local: trailDB, path: [.scene(1)]))),
+            ("branch", AnyView(JournalView(book: trailBook, local: trailDB, path: [.scene(1), .branch(1)]))),
+            ("branch-opening-dark", AnyView(JournalView(book: trailBook, local: trailDB, path: [.scene(0), .branch(0)]))),
+            ("branch-library", AnyView(StoryPanel(book: branchBook, panel: .library))),
             ("history-dark", AnyView(JournalView(book: trailBook, local: trailDB))),
             ("history-search", AnyView(JournalView(book: trailBook, local: trailDB, history: HistoryFeed(query: "鐘が三度")))),
             ("record", AnyView(JournalView(book: journalBook, local: journalLocal, path: [.record(journalState.turnCount)]))),
@@ -343,7 +352,7 @@ final class ScreenTests: XCTestCase {
                      "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"]
         let faces = ["standard", "default", "alignment-dark", "journal", "journal-pins", "mobs", "mob-roster",
                      "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"]
-        if name.hasPrefix("interlude") || name.hasPrefix("calendar") || pages.contains(name) {
+        if name.hasPrefix("branch") || name.hasPrefix("interlude") || name.hasPrefix("calendar") || pages.contains(name) {
             try await Task.sleep(for: .milliseconds(400))
         }
         if name.hasPrefix("relations") || name.hasPrefix("expand") || name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")

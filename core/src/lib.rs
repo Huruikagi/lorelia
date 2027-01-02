@@ -5,6 +5,7 @@ uniffi::setup_scaffolding!();
 mod advance;
 mod agenda;
 mod avatar;
+mod branch;
 mod calendar;
 mod interlude;
 mod journal;

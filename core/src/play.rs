@@ -186,6 +186,7 @@ impl StoryStore {
                 [&reply, &recap, &world],
             )?;
             tx.execute("INSERT INTO frames VALUES(?1,?2)", params![scene, data])?;
+            crate::StoryJournal::capture(tx, book, scene)?;
             tx.execute(
                 "INSERT INTO scene_times(scene,at) VALUES(?1,?2)",
                 params![scene, frame.after.timeline.at],

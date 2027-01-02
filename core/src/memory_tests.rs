@@ -430,9 +430,27 @@ fn ten_thousand_turns_keep_a_small_prompt() {
     let loaded = db.restore(saved.revision, slot.id).unwrap();
     assert_eq!(loaded.turn_count, 10001);
     assert_eq!(
-        db.history(loaded.revision, 10001, "青い旗".into()).unwrap()[0].turn,
+        db.history(loaded.revision.clone(), 10001, "青い旗".into())
+            .unwrap()[0]
+            .turn,
         17
     );
+    let start = std::time::Instant::now();
+    let fork = db
+        .branch_book(loaded.revision, 9_999, "別の道".into())
+        .unwrap();
+    println!("9999-turn branch: {:?}", start.elapsed());
+    assert_eq!(fork.turn_count, 9_999);
+    assert_eq!(fork.messages.len(), 40);
+    assert_eq!(
+        db.history(fork.revision.clone(), 10_001, "青い旗".into())
+            .unwrap()[0]
+            .turn,
+        17
+    );
+    let pending = db.prepare(fork.revision, "灯台の約束は？".into()).unwrap();
+    assert!(pending.request().input[0].content.contains("青い旗"));
+    assert!(!pending.request().input[0].content.contains("灯台の下"));
 }
 
 #[test]

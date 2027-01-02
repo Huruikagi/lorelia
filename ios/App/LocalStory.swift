@@ -161,6 +161,7 @@ actor LocalStory {
         switch action {
         case .create(let world): return try db.newBook(revision: revision, world: world)
         case .select(let id, let copy): return try db.selectBook(revision: revision, id: id, duplicate: copy)
+        case .branch(let turn, let name): return try db.branchBook(revision: revision, through: turn, name: name)
         case .save(let name): return try db.checkpoint(revision: revision, name: name)
         case .load(let id): return try db.restore(revision: revision, id: id)
         case .deleteSave(let id): return try db.removeCheckpoint(revision: revision, id: id)
@@ -189,6 +190,7 @@ actor LocalStory {
 enum LibraryAction: Sendable {
     case create(World)
     case select(String, copy: Bool)
+    case branch(UInt32, String)
     case save(String)
     case load(String)
     case deleteSave(String)

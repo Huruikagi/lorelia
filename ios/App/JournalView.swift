@@ -47,6 +47,7 @@ private struct StepDraft: Identifiable {
 }
 
 enum JournalRoute: Hashable {
+    case branch(UInt32)
     case calendar
     case advance(String)
     case record(UInt32)
@@ -130,6 +131,10 @@ struct JournalView: View {
                 case .scene(let turn):
                     if let story = book.story {
                         SceneReader(book: book, local: local, story: story, turn: turn)
+                    }
+                case .branch(let turn):
+                    if let story = book.story {
+                        BranchView(book: book, local: local, story: story, turn: turn)
                     }
                 }
             }

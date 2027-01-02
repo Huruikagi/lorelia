@@ -79,6 +79,21 @@ fn choices(db: &Connection, book: &str, turn: u32) -> Result<Vec<ScenePin>> {
 }
 
 impl StoryJournal {
+    // Users can edit even an opening note much later. Capture the journal as
+    // it was at commit time, not today's notes filtered by their subject turn.
+    // Only record transitions; a path with no notes needs no extra rows.
+    pub(crate) fn capture(db: &Connection, book: &str, scene: i64) -> Result<()> {
+        db.execute(
+            "INSERT INTO scene_journals(scene,data)
+             SELECT ?1,j.data FROM journals j WHERE j.book=?2 AND j.data IS NOT (
+                 SELECT h.data FROM turns t JOIN scene_journals h ON h.scene=t.scene
+                 WHERE t.book=?2 ORDER BY t.ordinal DESC LIMIT 1
+             )",
+            params![scene, book],
+        )?;
+        Ok(())
+    }
+
     pub(crate) fn load(db: &Connection, book: &str) -> Result<Self> {
         let data: Option<String> = db
             .query_row("SELECT data FROM journals WHERE book=?1", [book], |r| {

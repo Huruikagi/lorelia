@@ -181,6 +181,11 @@ fn update_section(
 }
 
 impl SceneRecord {
+    pub(crate) fn decode(data: &[u8]) -> Result<Self> {
+        let raw = miniz_oxide::inflate::decompress_to_vec(data).map_err(|_| StoryError::Storage)?;
+        serde_json::from_slice(&raw).map_err(|_| StoryError::Storage)
+    }
+
     pub(crate) fn from_response(
         before: &World,
         response: &str,
