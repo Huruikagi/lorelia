@@ -40,6 +40,7 @@ struct SceneGeneration {
         }
 
         let chance = book.vault.chance
+        if chance != .off { try await local.prepareTables(turn) }
         let first = direction.apply(to: turn.request())
         let canAsk = direction.mismatch == .ask && first.input.count > 1
         var request = turn.chanceRequest(request: first, chance: chance)

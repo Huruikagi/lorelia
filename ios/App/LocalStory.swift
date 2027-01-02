@@ -129,6 +129,11 @@ actor LocalStory {
         return try database().saveJournal(revision: state.revision, journal: journal)
     }
 
+    func prepareTables(_ turn: PendingTurn) throws {
+        try Task.checkCancellation()
+        try database().prepareTables(pending: turn)
+    }
+
     func lookup(_ turn: PendingTurn, response: String) throws -> LookupResult {
         try Task.checkCancellation()
         return try database().lookupResult(pending: turn, response: response)

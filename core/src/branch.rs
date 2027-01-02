@@ -85,6 +85,7 @@ fn copy_path(db: &Connection, source: &str, target: &str, through: u32) -> Resul
         ("milestones", "player,person,at,summary,relation"),
         ("interludes", "person,name,since,at,report,body"),
         ("scene_journals", "data"),
+        ("draw_tables", "name,data"),
     ] {
         let count = db.execute(
             &format!(

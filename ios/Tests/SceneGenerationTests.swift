@@ -92,6 +92,29 @@ final class SceneGenerationTests: XCTestCase {
         }
     }
 
+    @MainActor func testNamedTablePersistsAndOnlyItsIndexIsSentOnReturn() async throws {
+        try await scenario { scene, _ in
+            let named = dice.replacingOccurrences(of: #""dice":"#, with: #""table":"宿の足音","usage":"宿の廊下に人が来た時","dice":"#)
+            var responses = [named, arrival]
+            let outcome = try await scene.run { _ in
+                let text = try XCTUnwrap(responses.first)
+                responses.removeFirst()
+                return StoryStream(text: text, completed: true)
+            }
+            guard case .saved(let saved) = outcome else { return XCTFail() }
+            let frame = try await scene.local.archive(saved, turn: saved.turnCount)
+            XCTAssertEqual(frame.roll?.table?.created, true)
+            let next = try await scene.local.prepare(saved, text: "宿の廊下で耳を澄ます。")
+            try await scene.local.prepareTables(next)
+            let request = next.chanceRequest(request: next.request(), chance: .standard)
+            XCTAssertTrue(request.input[0].content.contains("宿の廊下に人が来た時"))
+            XCTAssertFalse(request.input[0].content.contains("微か"))
+            let final = try next.rollDice(request: request, response: #"【ダイス】{"table":"宿の足音","reason":"廊下から聞こえる音"}"#)
+            XCTAssertTrue(final.input.last?.content.contains("宿の足音") == true)
+            XCTAssertFalse(final.input.last?.content.contains("outcomes") == true)
+        }
+    }
+
     @MainActor func testNoExtraRequestsWhenOffAndNoOrphanedRolls() async throws {
         for mode in ["off", "clarify", "again", "cancel", "network"] {
             try await scenario { scene, state in

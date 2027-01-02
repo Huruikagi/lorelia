@@ -205,7 +205,16 @@ final class ScreenTests: XCTestCase {
                 Section("この場面の記録") {
                     DiceView(roll: DiceRoll(reason: "巡回中の上官に気づかれるか", dice: "1d100", outcomes: [
                         DiceOutcome(max: 20, result: "目撃される"), DiceOutcome(max: 40, result: "物音を聞かれる"),
-                        DiceOutcome(max: 100, result: "気づかれない")], value: 32, result: "物音を聞かれる"), display: .detail)
+                        DiceOutcome(max: 100, result: "気づかれない")], value: 32, result: "物音を聞かれる", table: nil), display: .detail)
+                }
+            })),
+            ("draw-table", AnyView(Form {
+                Section("ダイス判定") {
+                    DiceView(roll: DiceRoll(reason: "森を抜ける途中で誰と出会うか", dice: "1d100", outcomes: [
+                        DiceOutcome(max: 40, result: "特に何もない"), DiceOutcome(max: 98, result: "行商人"),
+                        DiceOutcome(max: 100, result: "白い竜")], value: 52, result: "行商人",
+                        table: DiceTable(name: "北の森の遭遇表", usage: "北の森を徒歩で通る時", created: false, change: nil)),
+                        display: .detail)
                 }
             })),
             ("expand-studio", AnyView(ScrollView {

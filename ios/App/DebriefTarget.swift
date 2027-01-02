@@ -36,7 +36,7 @@ enum DebriefTarget: String, CaseIterable, Codable {
 
     var materials: String {
         switch self {
-        case .scene: "入力、設定、履歴、非公開記録、検索・再試行の内容"
+        case .scene: "入力、設定、履歴、非公開記録、検索・ダイス・再試行の内容"
         case .world: "世界のアイデア、規模や暦の指定"
         case .revision: "編集中の設定集と修正の希望"
         case .page: "編集中の設定集、対象ページと修正の希望"
@@ -49,7 +49,7 @@ enum DebriefTarget: String, CaseIterable, Codable {
 
     var focus: String {
         switch self {
-        case .scene: "検索や確認の返答形式、設定・認識・予約・日時記録の要否、初回の検証エラーと再試行の結果を考慮します。"
+        case .scene: "検索・確認・ダイスや抽選表の使い方と判定結果の反映、設定・認識・予約・日時記録の要否、初回の検証エラーと再試行の結果を考慮します。"
         case .world: "世界のアイデアと必須項目、規模に応じた詳細度や暦の指定を両立できたか、設定集の出力形式は明確かを調べます。"
         case .revision: "世界全体の修正希望と維持する設定を区別できたか、修正案の形式は明確かを調べます。"
         case .page: "指定の1ページで変える部分と維持する種類・見出し・リンクを区別できたか、単一ページの出力形式を調べます。"

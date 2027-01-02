@@ -44,6 +44,122 @@ fn prepared() -> (tempfile::TempDir, Arc<StoryStore>, StorySnapshot) {
 }
 
 #[test]
+fn table_versions_follow_the_scene_path_and_only_successful_rolls_commit() {
+    const CREATE: &str = r#"【ダイス】{"reason":"遭遇","table":"北の森","usage":"森に入る時","dice":"1d100","outcomes":[{"max":40,"result":"盗賊"},{"max":100,"result":"狼"}]}"#;
+    const USE: &str = r#"【ダイス】{"reason":"再訪","table":"北の森"}"#;
+    let update = CREATE
+        .replace("盗賊", "旅人")
+        .replace(r#""reason":"#, r#""change":"盗賊団の壊滅","reason":"#);
+    let (dir, db, draft) = prepared();
+    let first = db.prepare_opening(draft.revision.clone()).unwrap();
+    db.prepare_tables(first.clone()).unwrap();
+    let arm = |p: &PendingTurn| p.chance_request(p.request(), Chance::Standard);
+    let off = first.chance_request(first.request(), Chance::Off);
+    assert!(!off.instructions.contains("【ダイス】"));
+    assert!(first.roll_dice(off, CREATE.into()).is_err());
+    first.roll_dice(arm(&first), CREATE.into()).unwrap();
+    assert!(first.roll_dice(arm(&first), CREATE.into()).is_err());
+    assert!(db.commit_scene(first.clone(), "不正".into()).is_err());
+    assert_eq!(db.snapshot().unwrap(), draft);
+    let start = db.commit_scene(first, opening()).unwrap();
+    let original = db
+        .record_at(start.revision.clone(), 0)
+        .unwrap()
+        .roll
+        .unwrap();
+    let book = start.world_id.clone().unwrap();
+    let saved = db.checkpoint(start.revision, "旧表".into()).unwrap();
+    let checkpoint = db.checkpoints(book.clone()).unwrap()[0].id.clone();
+    let prepare = |state: &StorySnapshot| {
+        let p = db
+            .prepare(state.revision.clone(), "北の森に入る".into())
+            .unwrap();
+        db.prepare_tables(p.clone()).unwrap();
+        p
+    };
+    let discarded = prepare(&saved);
+    assert!(arm(&discarded).input[0].content.contains("森に入る時"));
+    assert!(!arm(&discarded).input[0].content.contains("盗賊"));
+    assert!(discarded.roll_dice(arm(&discarded), CREATE.into()).is_err());
+    discarded
+        .roll_dice(arm(&discarded), update.clone())
+        .unwrap();
+    drop(discarded);
+    let reuse = prepare(&saved);
+    reuse.roll_dice(arm(&reuse), USE.into()).unwrap();
+    let again = db.commit_scene(reuse, next("0042-04-01 18:30")).unwrap();
+    let reused = db
+        .record_at(again.revision.clone(), 1)
+        .unwrap()
+        .roll
+        .unwrap();
+    assert_eq!(reused.outcomes, original.outcomes);
+    assert!(!reused.table.unwrap().created);
+    let change = prepare(&again);
+    change.roll_dice(arm(&change), update.clone()).unwrap();
+    assert!(change.roll_dice(arm(&change), USE.into()).is_err());
+    let revised = db.commit_scene(change, next("0042-04-02 18:30")).unwrap();
+    let current = db
+        .record_at(revised.revision.clone(), 2)
+        .unwrap()
+        .roll
+        .unwrap();
+    assert_eq!(current.outcomes[0].result, "旅人");
+    assert_eq!(
+        db.record_at(revised.revision.clone(), 0)
+            .unwrap()
+            .roll
+            .unwrap(),
+        original
+    );
+    let replace = db.rewrite(revised.revision.clone()).unwrap();
+    db.prepare_tables(replace.clone()).unwrap();
+    replace.roll_dice(arm(&replace), USE.into()).unwrap();
+    assert_eq!(
+        replace.roll.lock().unwrap().as_ref().unwrap().outcomes,
+        original.outcomes
+    );
+    let branch = db.branch_book(revised.revision, 2, "分岐".into()).unwrap();
+    let p = prepare(&branch);
+    p.roll_dice(arm(&p), USE.into()).unwrap();
+    assert_eq!(
+        p.roll.lock().unwrap().as_ref().unwrap().outcomes,
+        current.outcomes
+    );
+    let other = db.new_book(branch.revision, branch.world.unwrap()).unwrap();
+    let independent = db.prepare_opening(other.revision.clone()).unwrap();
+    db.prepare_tables(independent.clone()).unwrap();
+    assert!(
+        independent
+            .roll_dice(arm(&independent), USE.into())
+            .is_err()
+    );
+    independent
+        .roll_dice(arm(&independent), CREATE.replace("盗賊", "騎士"))
+        .unwrap();
+    let other = db
+        .commit_scene(independent, next("0042-04-03 18:30"))
+        .unwrap();
+    let source = db.select_book(other.revision, book, false).unwrap();
+    let restored = db.restore(source.revision, checkpoint).unwrap();
+    let p = prepare(&restored);
+    p.roll_dice(arm(&p), USE.into()).unwrap();
+    assert_eq!(
+        p.roll.lock().unwrap().as_ref().unwrap().outcomes,
+        original.outcomes
+    );
+    let reopened = StoryStore::open(dir.path().join("test.db").to_str().unwrap().into()).unwrap();
+    assert_eq!(
+        reopened
+            .record_at(restored.revision, 0)
+            .unwrap()
+            .roll
+            .unwrap(),
+        original
+    );
+}
+
+#[test]
 fn dates_and_multiple_rule_changes() {
     assert!(valid_time("2000-02-29 23:59"));
     for bad in [

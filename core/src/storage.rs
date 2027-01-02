@@ -216,6 +216,10 @@ impl StoryStore {
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS draw_tables (
+                scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
+                name TEXT NOT NULL, data TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS scene_times (
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 at TEXT NOT NULL

@@ -22,6 +22,7 @@ pub struct PendingTurn {
     pub(crate) base: World,
     pub(crate) prior: Option<u32>,
     pub(crate) roll: std::sync::Mutex<Option<crate::DiceRoll>>,
+    pub(crate) tables: std::sync::OnceLock<crate::dice::Tables>,
 }
 
 #[uniffi::export]
@@ -50,6 +51,7 @@ impl StorySnapshot {
     fn pending(self, input: memory::SceneInput, operation: Operation) -> Result<Arc<PendingTurn>> {
         Ok(Arc::new(PendingTurn {
             roll: Default::default(),
+            tables: Default::default(),
             prior: self.opening.as_ref().map(|_| self.turn_count),
             base: self.world.ok_or(StoryError::WrongStage)?,
             revision: self.revision,
@@ -184,6 +186,9 @@ impl StoryStore {
                 params![book, prompt, reply, recap],
             )?;
             let scene = tx.last_insert_rowid();
+            if let Some(roll) = &frame.roll {
+                roll.save_table(tx, scene)?;
+            }
             notes.save(
                 tx,
                 book,

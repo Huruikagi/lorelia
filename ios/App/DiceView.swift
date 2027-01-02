@@ -51,6 +51,27 @@ struct DiceSettings: View {
 struct DiceView: View {
     let roll: DiceRoll
     let display: DiceDisplay
+
+    private var outcomes: some View {
+        Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 6) {
+            ForEach(roll.outcomes.indices, id: \.self) { index in
+                let item = roll.outcomes[index]
+                let low = index == 0 ? 1 : roll.outcomes[index - 1].max + 1
+                let selected = low <= roll.value && roll.value <= item.max
+                GridRow {
+                    Text(low == item.max ? "\(low)" : "\(low)〜\(item.max)").monospacedDigit().fixedSize()
+                    Text(item.result)
+                    if let sides = roll.outcomes.last?.max, sides > 0 {
+                        let weight = Double(item.max) - Double(low) + 1
+                        Text(weight / Double(sides), format: .percent.precision(.fractionLength(0...1)))
+                            .monospacedDigit().fixedSize()
+                    }
+                    if selected { Image(systemName: "checkmark").accessibilityLabel("採用") }
+                }.foregroundStyle(selected ? Color.pine : Color.secondary)
+            }
+        }
+    }
+
     var body: some View {
         if display != .hidden {
             VStack(alignment: .leading, spacing: 8) {
@@ -59,17 +80,16 @@ struct DiceView: View {
                 if display == .detail {
                     Text(roll.reason).font(.callout)
                     Text("\(roll.dice)　出目 \(roll.value)").monospacedDigit().foregroundStyle(Color.pine)
-                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
-                        ForEach(roll.outcomes.indices, id: \.self) { index in
-                            let item = roll.outcomes[index]
-                            let low = index == 0 ? 1 : roll.outcomes[index - 1].max + 1
-                            let selected = (low...item.max).contains(roll.value)
-                            GridRow {
-                                Text(low == item.max ? "\(low)" : "\(low)〜\(item.max)").monospacedDigit().fixedSize()
-                                Text(item.result)
-                                if selected { Image(systemName: "checkmark").accessibilityLabel("採用") }
-                            }.foregroundStyle(selected ? Color.pine : Color.secondary)
-                        }
+                    if let table = roll.table {
+                        Text(table.name + (table.created ? "（新規）" : table.change == nil ? "" : "（更新）"))
+                            .font(.subheadline.bold())
+                        Text(table.usage).foregroundStyle(.secondary)
+                        if let change = table.change { Text("更新理由　" + change) }
+                        DisclosureGroup("抽選表を見る（未遭遇の候補を含む）") {
+                            outcomes.padding(.top, 6)
+                        }.id(roll)
+                    } else {
+                        outcomes
                     }
                 }
             }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
