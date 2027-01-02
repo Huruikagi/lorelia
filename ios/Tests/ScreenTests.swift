@@ -1,0 +1,317 @@
+import XCTest
+import SwiftUI
+import UIKit
+@testable import Lorelia
+
+final class ScreenTests: XCTestCase {
+    @MainActor func testWikiScreensLayOutAtPhoneWidth() async throws {
+        let book = Book()
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "preview", root: root)
+        let story = try await StoryFixtures.longStory(local, turns: 3)
+        book.local = local
+        book.display(story)
+        var world = try StoryFixtures.sample()
+        let before = world
+        var hero = world.pages[0]
+        hero.sections = [
+            WikiSection(heading: "基本情報", body: "王都と港町を行き来する行商人。28歳。", links: []),
+            WikiSection(heading: "来歴", body: "かつて[[北門]]を守る衛兵だった。辞めた理由は同僚にも話していない。", links: []),
+            WikiSection(heading: "口調", body: "困ったときほど丁寧な言葉を使う。", links: [])
+        ]
+        world.replacePage(hero)
+        world.timeline = Timeline(at: "0042-03-31 18:30", era: "王国暦", summary: "日没直後。ミナが門の外で待っている。", rules: [
+            RuleChange(topic: "北門の通行", previous: "日没になると閉門", next: "常時開放", decided: "0042-03-30 12:00", starts: "0042-04-01 00:00")
+        ])
+        book.editor = world
+        book.consent = true
+        book.applyCatalog([Model(slug: "preview", display_name: "プレビュー", visibility: "list")])
+        book.draft = "門のすき間から外をうかがう。"
+        let opening = try XCTUnwrap(story.opening)
+        let settings = StoryPanel(book: book, panel: .display)
+        let transcript = StoryPage(book: book, story: story, opening: opening)
+            .background(Color.paper).readingAppearance()
+        let suite = "display-test-" + UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        var trace = GenerationTrace(operation: "世界を作っています", estimate: Detail.deep.estimate, started: Date())
+        trace.pages = 5
+        trace.stage = "設定集が5ページできました"
+        trace.result = "短時間の実行枠が期限切れ"
+        trace.lastProgress = Date()
+        trace.ended = Date()
+        var cast = SceneCast()
+        cast.names = ["ミナ": avatarPresets()[0], "ルカ": avatarPresets()[1]]
+        let lines = "西の空に、最後の光が残っていた。\nミナ「待って。門が閉まる前に、この手紙だけでも届けないと」\nルカ「僕も一緒に行くよ」\n二人は顔を見合わせた。\n「そこで何をしている？」"
+        // The first and last speakers have no text link on their names.
+        var exchangeWorld = world
+        exchangeWorld.pages[0].avatar = avatarPresets()[0]
+        exchangeWorld.replacePage(WikiPage(id: "luka", title: "ルカ", category: "人物", shortName: "",
+                                           avatar: avatarPresets()[1], photo: nil, sections: []))
+        let exchanges = TranscriptLinks.annotate(
+            "ミナは門を指さした。\nミナ「北門で会える？」\nルカ「日暮れに行くよ」\nミナ「待ってるね」",
+            pages: exchangeWorld.pages, turn: 2)
+        let exchangeCast = SceneCast(exchangeWorld, turn: 2)
+        XCTAssertEqual(exchangeCast.blocks(exchanges, hideNames: true).compactMap { $0.speakerLink?.lastPathComponent },
+                       [world.player, "luka", world.player])
+        let alignment = Dialogue(text: exchanges, cast: exchangeCast)
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
+        var speakers = SceneCast()
+        let fullName = "エリザベート・フォン・ローゼン"
+        speakers.names = [fullName: avatarPresets()[2], "カイ": avatarPresets()[4]]
+        speakers.shortNames[fullName] = "リゼ"
+        let passage = VStack(alignment: .leading, spacing: 18) {
+            Dialogue(text: AttributedString("鐘が三度鳴った。宿の扉が開き、潮の匂いがふわりと流れ込んだ。\n\(fullName)「ただいま！」\nカイ「ずいぶん遅かったな」"), cast: speakers)
+            Dialogue(text: AttributedString("「それで、船員には会えた？」"), cast: speakers, player: true)
+            Dialogue(text: AttributedString("リゼはうなずき、濡れた地図を広げた。\n\(fullName)「明日の朝、船を出すって。でもね、行き先を聞いたら、急に声をひそめて、この島を指さしたの」"), cast: speakers)
+        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
+        let mobDB = LocalStory(subject: "mob-preview", root: root)
+        let mobEmpty = try await mobDB.load()
+        let mobSaved = try await mobDB.save(mobEmpty, world: StoryFixtures.sample())
+        let mobDraft = try await mobDB.prepare(mobSaved)
+        let mobState = try await mobDB.finish(mobDraft, stream: StoryFixtures.mobScene())
+        let mobWorld = try XCTUnwrap(mobState.world)
+        let mobBook = Book()
+        mobBook.display(mobState)
+        let mobDialogue = Dialogue(text: AttributedString(StoryFixtures.goblins), cast: SceneCast(mobWorld))
+            .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper)
+        let png = try XCTUnwrap(avatarPng(parts: avatarPresets()[1], size: 512))
+        let imported = try PortraitInput.decode(png)
+        let key = UUID().uuidString
+        var person = hero
+        person.photo = key
+        let source = PortraitSource(local: nil, drafts: [key: png])
+        let article = NavigationStack { WikiArticle(world: world, page: person) { _ in } }
+            .environment(\.portraitSource, source).tint(.pine)
+        let editor = WikiEditor(book: book, page: person) { _ in }.environment(\.portraitSource, source)
+        let boy = try XCTUnwrap(mobStyles().first { $0.name == "少年" })
+        let preview = DialoguePreview().padding(18).background(Color.paper).readingAppearance()
+        let journalLocal = LocalStory(subject: "journal-preview", root: root)
+        let journalBook = Book(defaults: defaults)
+        journalBook.local = journalLocal
+        let journalState = try await StoryFixtures.journal(journalLocal)
+        journalBook.display(journalState)
+        try journalBook.saveNarration(Narration(length: .immersive, style: "会話は軽快に。気持ちは直接説明せず、目線や指先の動き、返事までの間で伝えてほしい。"))
+        let walkDB = LocalStory(subject: "walk-preview", root: root)
+        let walkState = try await StoryFixtures.friendship(walkDB)
+        let walkWorld = try XCTUnwrap(walkState.world)
+        let friend = try XCTUnwrap(walkWorld.pages.last)
+        let walk = try XCTUnwrap(SharedHistory(local: walkDB, story: walkState))
+        let milestones = try await walk.load(player: walkWorld.player, person: friend.id)
+        let profile = NavigationStack { WikiArticle(world: walkWorld, page: friend, memories: walk) { _ in } }.readingAppearance()
+        let historyList = SharedHistoryList(history: walk, person: friend, clock: walkWorld.timeline, moments: milestones)
+        let trailDB = LocalStory(subject: "trail-preview", root: root)
+        let trailBook = Book(defaults: defaults)
+        trailBook.local = trailDB
+        trailBook.display(try await StoryFixtures.longStory(trailDB, turns: 9))
+        let openingDB = LocalStory(subject: "opening-preview", root: root)
+        let openingBook = Book(defaults: defaults)
+        openingBook.local = openingDB
+        let first = try await StoryFixtures.longStory(openingDB, turns: 0)
+        openingBook.display(first)
+        openingBook.consent = true
+        openingBook.applyCatalog(book.choices)
+        let openingPage = StoryPage(book: openingBook, story: first, opening: try XCTUnwrap(first.opening))
+            .background(Color.paper).readingAppearance()
+        let waitBook = Book(defaults: defaults)
+        waitBook.display(first)
+        waitBook.draft = "【リゼが帰ってくるまで】宿で旅の支度をする。"
+        let dateBook = Book(defaults: defaults)
+        dateBook.display(first)
+        dateBook.draft = "【42年4月3日 07:00まで】宿で旅の支度をする。"
+        let calendarLocal = LocalStory(subject: "calendar-preview", root: root)
+        let calendarBook = Book(defaults: defaults)
+        calendarBook.local = calendarLocal
+        calendarBook.display(try await StoryFixtures.calendar(calendarLocal))
+        let calendarPage = JournalView(book: calendarBook, local: calendarLocal, path: [.calendar])
+        let side = LocalStory(subject: "interlude-preview", root: root)
+        let (sideState, item) = try await StoryFixtures.interlude(side)
+        let sideBook = Book(defaults: defaults)
+        sideBook.local = side
+        sideBook.display(sideState)
+        sideBook.consent = true
+        sideBook.applyCatalog([Model(slug: "preview", display_name: nil, visibility: nil)])
+        let savedSide = LocalStory(subject: "saved-interlude-preview", root: root)
+        let (savedState, savedItem) = try await StoryFixtures.interlude(savedSide)
+        let savedBook = Book(defaults: defaults)
+        savedBook.local = savedSide
+        savedBook.display(savedState)
+        _ = try await savedSide.finishReading(savedState.revision, savedItem, stream: StoryStream(text: """
+        潮の匂いが、リゼの袖にまで染みついていた。何度も行き来した桟橋の先で、ようやく見覚えのある背中を見つけた。
+        「あの、船はいつ出るの？」
+        振り返った船員は、目を細めてこちらを見た。
+        「明日の朝だよ」
+        その一言を聞いたとたん、足の裏がじんと痛みだした。ずいぶん歩いたんだな、とリゼは思った。
+        """, completed: true))
+        #if LORELIA_DEBRIEF
+        let developerScreens = [("debrief", AnyView(StoryPanel(book: sideBook, panel: .debrief)))]
+        #else
+        let developerScreens: [(String, AnyView)] = []
+        #endif
+        let screens: [(String, AnyView)] = developerScreens + [
+            ("interlude", AnyView(InterludeReader(book: sideBook, revision: sideState.revision, item: item))),
+            ("interlude-dark", AnyView(InterludeReader(book: savedBook, revision: savedState.revision, item: savedItem))),
+            ("interlude-scene", AnyView(StoryPage(book: sideBook, story: sideState, opening: try XCTUnwrap(sideState.opening))
+                .background(Color.paper).readingAppearance())),
+            ("calendar-interlude", AnyView(JournalView(book: sideBook, local: side, path: [.calendar]))),
+            ("calendar", AnyView(calendarPage)),
+            ("calendar-dark", AnyView(calendarPage)),
+            ("calendar-advance", AnyView(JournalView(book: calendarBook, local: calendarLocal,
+                                                   path: [.calendar, .advance("0042-04-17 07:00")]))),
+            ("wait", AnyView(StoryPanel(book: waitBook, panel: .advance))),
+            ("date", AnyView(StoryPanel(book: dateBook, panel: .advance))),
+            ("advance", AnyView(transcript)),
+            ("friend", AnyView(profile)),
+            ("moments", AnyView(historyList)),
+            ("moments-dark", AnyView(historyList)),
+            ("moment-scene", AnyView(NavigationStack { SharedScene(history: walk, turn: 2) }.readingAppearance())),
+            ("default", AnyView(preview)),
+            ("speaker", AnyView(passage)),
+            ("speaker-dark", AnyView(passage)),
+            ("speaker-large-dark", AnyView(passage)),
+            ("narration", AnyView(StoryPanel(book: book, panel: .narration))),
+            ("narration-dark", AnyView(StoryPanel(book: journalBook, panel: .narration))),
+            ("alignment-dark", AnyView(alignment)),
+            ("journal", AnyView(JournalView(book: journalBook, local: journalLocal, tab: .threads))),
+            ("journal-pins", AnyView(JournalView(book: journalBook, local: journalLocal, tab: .pins))),
+            ("subtle", AnyView(preview)),
+            ("subtle-dark", AnyView(preview)),
+            ("standard", AnyView(preview)),
+            ("cheeks", AnyView(AvatarEditor(parts: avatarPresets()[0], showCheeks: true) { _ in })),
+            ("mob-cheeks", AnyView(AvatarEditor(parts: boy.parts, mobName: boy.name, showCheeks: true) { _ in })),
+            ("photo-crop", AnyView(PortraitImport(image: imported) { _ in })),
+            ("photo-page", AnyView(article)),
+            ("photo-editor", AnyView(editor)),
+            ("photo-prompt", AnyView(PortraitPromptSheet(page: person))),
+            ("mobs", AnyView(AvatarEditor(parts: mobWorld.mobs[0].parts, mobName: "ゴブリンA") { _ in })),
+            ("mob-roster", AnyView(NavigationStack { MobRoster(book: mobBook) }.readingAppearance())),
+            ("goblins", AnyView(mobDialogue)),
+            ("goblins-dark", AnyView(mobDialogue.readingAppearance())),
+            ("portrait", AnyView(AvatarEditor(parts: avatarPresets()[0]) { _ in })),
+            ("dialogue", AnyView(Dialogue(text: AttributedString(lines), cast: cast).padding(20).background(Color.paper))),
+            ("performance", AnyView(StoryPanel(book: book, panel: .performance))),
+            ("rewrite", AnyView(StoryPanel(book: book, panel: .rewrite))),
+            ("diagnostics", AnyView(NavigationStack { GenerationDiagnostics(trace: trace) }.readingAppearance())),
+            ("outgoing", AnyView(transcript)),
+            ("settings", AnyView(settings)),
+            ("settings-dark", AnyView(settings)),
+            ("reading-opening", AnyView(openingPage)),
+            ("reading", AnyView(transcript)),
+            ("reading-dark", AnyView(transcript)),
+            ("index-dark", AnyView(WikiBrowser(book: book))),
+            ("progress", AnyView(GenerationProgress(book: book).tint(.pine).background(Color.paper))),
+            ("history", AnyView(JournalView(book: trailBook, local: trailDB))),
+            ("history-dark", AnyView(JournalView(book: trailBook, local: trailDB))),
+            ("history-search", AnyView(JournalView(book: trailBook, local: trailDB, history: HistoryFeed(query: "鐘が三度")))),
+            ("record", AnyView(JournalView(book: journalBook, local: journalLocal, path: [.record(journalState.turnCount)]))),
+            ("index", AnyView(WikiBrowser(book: book))),
+            ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
+            ("time", AnyView(TimelineEditor(timeline: .constant(world.timeline)))),
+            ("article", AnyView(NavigationStack { WikiArticle(world: world, page: world.pages[0]) { _ in } }.tint(.pine))),
+            ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))
+        ]
+        for (name, screen) in screens {
+            prepare(name, book: book, exchangeWorld: exchangeWorld)
+            configureDisplay(name, defaults: defaults)
+            try await capture(name, screen: screen, defaults: defaults, window: window, book: book)
+        }
+    }
+
+    @MainActor private func prepare(_ name: String, book: Book, exchangeWorld: World) {
+        book.draft = name == "performance" ? "「もちろん信じてるよ」\n小さく笑う。\n（手紙のことは黙っていよう）" : "門のすき間から外をうかがう。"
+        if name == "advance" { book.draft = "【3日間】宿で旅の支度をする。" }
+        book.direction = ["performance", "reading"].contains(name) ? "二人の沈黙を丁寧に描いて。" : ""
+        book.rewriteDirection = "足音が聞こえるところで止めて。"
+        book.buildingWorld = name == "progress"
+        book.generating = book.buildingWorld
+        book.detail = .deep
+        book.stage = book.buildingWorld ? "世界を作っています" : ""
+        book.pageCount = book.buildingWorld ? 5 : 0
+        book.worldUnits = book.detail.progressUnits(pages: book.pageCount)
+        if name == "outgoing" {
+            book.beginInput(.turn)
+            book.pendingCast = SceneCast(exchangeWorld)
+            book.pending = "霧の向こうから、鈴の音が聞こえる。\nルカ「待って。あの音は、もしかして"
+        } else {
+            book.endInput(committed: false)
+        }
+    }
+
+    private func configureDisplay(_ name: String, defaults: UserDefaults) {
+        let dark = name.hasSuffix("-dark")
+        let subtle = name.hasPrefix("subtle")
+        if subtle || name == "standard" {
+            defaults.set(subtle, forKey: DisplayKey.subtleLinks)
+            defaults.set(!subtle, forKey: DisplayKey.speakerNames)
+            defaults.set(!subtle, forKey: DisplayKey.playerPortrait)
+            defaults.set((subtle ? (dark ? PortraitSize.large : .small) : .standard).rawValue, forKey: DisplayKey.portraitSize)
+        } else {
+            for key in [DisplayKey.subtleLinks, DisplayKey.speakerNames, DisplayKey.playerPortrait, DisplayKey.portraitSize] {
+                defaults.removeObject(forKey: key)
+            }
+        }
+        if name == "alignment-dark" { defaults.set(PortraitSize.small.rawValue, forKey: DisplayKey.portraitSize) }
+        defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
+        if name.hasPrefix("speaker") {
+            let large = name.contains("large")
+            defaults.set((large ? PortraitSize.large : .standard).rawValue, forKey: DisplayKey.portraitSize)
+            defaults.set((large ? ReadingSize.large : .standard).rawValue, forKey: DisplayKey.size)
+            defaults.set(ReadingGap.standard.rawValue, forKey: DisplayKey.gap)
+        } else {
+            defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
+            defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
+        }
+    }
+
+    @MainActor private func capture(_ name: String, screen: AnyView, defaults: UserDefaults,
+                                    window: UIWindow, book: Book) async throws {
+        let host = UIHostingController(rootView: screen.defaultAppStorage(defaults).frame(width: 375, height: 667))
+        window.rootViewController = host
+        window.isHidden = false
+        let view = try XCTUnwrap(host.view)
+        view.layoutIfNeeded()
+        await Task.yield()
+        // Wait for asynchronous page loads and portrait rendering before capturing the fixture.
+        let pages = ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time",
+                     "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"]
+        let faces = ["standard", "default", "alignment-dark", "journal", "journal-pins", "mobs", "mob-roster",
+                     "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"]
+        if name.hasPrefix("interlude") || name.hasPrefix("calendar") || pages.contains(name) {
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        if name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")
+            || name.hasPrefix("photo-") || faces.contains(name) {
+            try await Task.sleep(for: .milliseconds(650))
+        }
+        if name.hasPrefix("narration") || name.hasPrefix("settings") || name.hasPrefix("reading") || name.hasSuffix("-dark") {
+            try await Task.sleep(for: .milliseconds(250))
+            XCTAssertEqual(book.draft, "門のすき間から外をうかがう。")
+        }
+        try saveSnapshot(name, view: view)
+    }
+
+    @MainActor private func saveSnapshot(_ name: String, view: UIView) throws {
+        // SwiftUI centers this fixed-size fixture inside the safe area.
+        let area = view.safeAreaLayoutGuide.layoutFrame
+        let rect = CGRect(x: area.midX - 187.5, y: area.midY - 333.5, width: 375, height: 667)
+        let image = UIGraphicsImageRenderer(size: rect.size).image { context in
+            context.cgContext.translateBy(x: -rect.minX, y: -rect.minY)
+            view.drawHierarchy(in: view.bounds, afterScreenUpdates: true)
+        }
+        let data = try XCTUnwrap(image.pngData())
+        try data.write(to: URL.cachesDirectory.appending(path: "wiki-\(name).png"))
+        // SwiftUI may render without UIKit child views. Verify visible contrast
+        // within the page body, excluding navigation chrome and the window.
+        let pixels = try XCTUnwrap(CGContext(data: nil, width: 150, height: 260,
+            bitsPerComponent: 8, bytesPerRow: 150, space: CGColorSpaceCreateDeviceGray(),
+            bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        pixels.draw(try XCTUnwrap(image.cgImage), in: CGRect(x: 0, y: 0, width: 150, height: 260))
+        let ptr = try XCTUnwrap(pixels.data).assumingMemoryBound(to: UInt8.self)
+        let body = UnsafeBufferPointer(start: ptr.advanced(by: 150 * 40), count: 150 * 180)
+        XCTAssertGreaterThan(Int(body.max() ?? 0) - Int(body.min() ?? 0), 35, "\(name) has no visible content")
+    }
+}
