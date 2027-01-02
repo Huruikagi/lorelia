@@ -4,6 +4,7 @@ struct WorldStudio: View {
     @ObservedObject var book: Book
     @FocusState private var typing: Bool
     @State private var wiki = false
+    @State private var expanding = false
     @State private var editingTime = false
     private let seeds = [
         ("moon.stars", "北門の夜", "私は北門の見習い番兵。今月は日没に閉門し、来月から常時開放。月末の日没直後、親しい行商人が今だけ開けてくれと頼みに来る。"),
@@ -107,6 +108,18 @@ struct WorldStudio: View {
                 .background(Color.cover, in: RoundedRectangle(cornerRadius: 18))
         }.buttonStyle(.plain)
             .sheet(isPresented: $wiki) { WikiBrowser(book: book) }
+        Button {
+            typing = false
+            expanding = true
+        } label: {
+            HStack {
+                Label("もっと世界を広げる", systemImage: "sparkles")
+                Spacer()
+                Image(systemName: "chevron.right").font(.footnote)
+            }.font(.subheadline.bold()).padding(16)
+                .background(Color.surface, in: RoundedRectangle(cornerRadius: 14))
+        }
+        .sheet(isPresented: $expanding) { ExpansionSheet(book: book) }
         if book.screen != .settings {
             Picker("あなたの役", selection: $book.editor.player) {
                 ForEach(book.editor.people, id: \.id) { page in

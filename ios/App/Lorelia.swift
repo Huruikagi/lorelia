@@ -233,7 +233,7 @@ final class Book: ObservableObject {
                     let text: String
                     switch generation {
                     case .world: text = idea
-                    case .revision: text = request
+                    case .revision, .expansion: text = request
                     case .turn: text = outgoing ?? draft
                     case .rewrite, .suggestions, .interlude: text = draft
                     case .opening, .page: text = ""
@@ -372,7 +372,7 @@ final class Book: ObservableObject {
                 draft = input.text
                 direction = input.direction ?? ""
                 rewriteDirection = input.rewriteDirection ?? ""
-            case .revision:
+            case .revision, .expansion:
                 if reading { screen = .settings }
                 request = input.text
             case .page, .opening: break

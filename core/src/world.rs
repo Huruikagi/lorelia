@@ -1,3 +1,6 @@
+mod expansion;
+pub use expansion::*;
+
 use super::{
     CLOCK_GUIDE, PERSON, RECORD_GUIDE, Result, StoryError, StoryMessage, Timeline, WikiPage,
     wiki_templates,
@@ -90,6 +93,14 @@ fn guide() -> String {
     )
 }
 
+fn creation_guide() -> String {
+    let mut instructions = guide() + &super::avatar::guide();
+    instructions.push_str(r#"
+新規の人物ページには主人公も含め、titleとは別にアイコン下の表示用に "short_name":"リゼ" のような短縮名を付けてください。設定に合う愛称や呼び名を優先し、目安は2〜4文字。短い名前はそのままで構いません。未公開の正体は含めません。playerや[[リンク]]には正式なtitleを使います。人物以外には不要です。
+"#);
+    instructions
+}
+
 #[uniffi::export]
 pub fn plan_world(
     idea: String,
@@ -101,10 +112,7 @@ pub fn plan_world(
     if idea.is_empty() {
         return Err(StoryError::Empty);
     }
-    let mut instructions = guide() + &super::avatar::guide();
-    instructions.push_str(r#"
-新規の人物ページには主人公も含め、titleとは別にアイコン下の表示用に "short_name":"リゼ" のような短縮名を付けてください。設定に合う愛称や呼び名を優先し、目安は2〜4文字。短い名前はそのままで構いません。未公開の正体は含めません。playerや[[リンク]]には正式なtitleを使います。人物以外には不要です。
-"#);
+    let mut instructions = creation_guide();
     let text = if let Some(world) = current {
         instructions.push_str(r#"変更部分だけを {"title":"題名","setting":"舞台とルール","situation":"最初の状況","pages":[]} の形式で返してください。変更しないキーは省略できます。pagesには変更するページだけを、全見出しを維持して収録してください。既存ページには入力と同じidを必ず付け、新規ページのみidを省略します。役の交代とページ削除は行いません。"#);
         format!("現在の設定\n{}\n修正の希望\n{idea}", world.context()?)
@@ -228,6 +236,25 @@ pub fn parse_created_world(text: String, era_mode: EraMode) -> Result<World> {
     Ok(world)
 }
 
+fn add_generated_page(current: &mut World, mut page: WikiPage) {
+    reconcile(&mut page, None);
+    if page.category == PERSON {
+        page.avatar = if let Some(mob) = current.mobs.iter().find(|m| m.name == page.title) {
+            mob.parts.clone()
+        } else {
+            super::mob::distinguish(
+                page.avatar,
+                current
+                    .pages
+                    .iter()
+                    .map(|p| &p.avatar)
+                    .chain(current.mobs.iter().map(|m| &m.parts)),
+            )
+        };
+    }
+    current.pages.push(page);
+}
+
 #[uniffi::export]
 pub fn parse_revision(text: String, mut current: World) -> Result<World> {
     let d: Draft = read_json(&text)?;
@@ -246,23 +273,7 @@ pub fn parse_revision(text: String, mut current: World) -> Result<World> {
             if current.pages.iter().any(|p| p.title == page.title.trim()) {
                 return Err(StoryError::InvalidWorld);
             }
-            reconcile(&mut page, None);
-            if page.category == PERSON {
-                page.avatar = if let Some(mob) = current.mobs.iter().find(|m| m.name == page.title)
-                {
-                    mob.parts.clone()
-                } else {
-                    super::mob::distinguish(
-                        page.avatar,
-                        current
-                            .pages
-                            .iter()
-                            .map(|p| &p.avatar)
-                            .chain(current.mobs.iter().map(|m| &m.parts)),
-                    )
-                };
-            }
-            current.pages.push(page);
+            add_generated_page(&mut current, page);
         } else {
             if !seen.insert(page.id.clone()) {
                 return Err(StoryError::InvalidWorld);

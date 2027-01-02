@@ -2,6 +2,13 @@ use super::{Result, StoryError, World};
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 
+pub(crate) const MAX_WIKI_PAGES: usize = 256;
+
+#[uniffi::export]
+pub fn wiki_page_limit() -> u32 {
+    MAX_WIKI_PAGES as u32
+}
+
 pub const PERSON: &str = "人物";
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -162,7 +169,7 @@ impl World {
             || !valid(&self.setting, 8000)
             || !valid(&self.situation, 4000)
             || self.notes.chars().count() > 4000
-            || self.pages.len() > 256
+            || self.pages.len() > MAX_WIKI_PAGES
             || !super::mob::valid_roster(&self.mobs)
         {
             return Err(StoryError::InvalidWorld);

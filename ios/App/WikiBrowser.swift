@@ -55,6 +55,7 @@ struct WikiBrowser: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path = [String]()
     @State private var edit: PageDraft?
+    @State private var focus: PageDraft?
     @State private var remove: WikiPage?
     @State private var search = ""
     private var world: World {
@@ -84,7 +85,8 @@ struct WikiBrowser: View {
                 }
                 .navigationDestination(for: String.self) { id in
                     if let page = world.page(id) {
-                        WikiArticle(world: world, page: page, memories: memories) { path.append($0) }
+                        WikiArticle(world: world, page: page, memories: memories,
+                                    deepen: editable ? { focus = PageDraft(page: page) } : nil) { path.append($0) }
                             .toolbar {
                                 if editable {
                                     ToolbarItemGroup(placement: .primaryAction) {
@@ -122,6 +124,9 @@ struct WikiBrowser: View {
             }
         }
         .disabled(book.busy)
+        .sheet(item: $focus) { draft in
+            ExpansionSheet(book: book, target: draft.page)
+        }
         .sheet(item: $edit) { draft in
             WikiEditor(book: book, page: draft.page) { page in
                 let isNew = world.page(page.id) == nil
@@ -219,7 +224,7 @@ struct WikiBrowser: View {
             Divider()
             Button("自由なページ", systemImage: "square.and.pencil") { create("", headings: ["概要"]) }
         } label: { Image(systemName: "plus") }
-            .accessibilityLabel("ページを追加").disabled(world.pages.count >= 256)
+            .accessibilityLabel("ページを追加").disabled(world.pages.count >= World.pageLimit)
     }
 
     private func create(_ category: String, headings: [String]) {
@@ -232,6 +237,7 @@ struct WikiArticle: View {
     let world: World
     let page: WikiPage
     var memories: SharedHistory? = nil
+    var deepen: (() -> Void)? = nil
     let visit: (String) -> Void
     @State private var showingPrompt = false
 
@@ -253,6 +259,10 @@ struct WikiArticle: View {
                         if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92, photo: page.photo) }
                         Text(page.title).font(.largeTitle.bold())
                     }
+                    if let deepen {
+                        Button("このページを深掘りする", systemImage: "sparkles", action: deepen)
+                            .buttonStyle(.bordered).font(.subheadline.bold())
+                    }
                     if let memories, page.category == "人物", page.id != world.player {
                         SharedHistoryCard(history: memories, world: world, person: page)
                             .id([memories.story.revision, String(memories.through), world.player, page.id])
@@ -272,7 +282,7 @@ struct WikiArticle: View {
                             if section.body.trimmed.isEmpty {
                                 Text("未記入").foregroundStyle(.secondary)
                             } else {
-                                Text(render(section)).lineSpacing(7).fixedSize(horizontal: false, vertical: true)
+                                Text(world.wikiText(section)).lineSpacing(7).fixedSize(horizontal: false, vertical: true)
                             }
                         }.id(i)
                     }
@@ -298,9 +308,12 @@ struct WikiArticle: View {
         })
     }
 
-    private func render(_ section: WikiSection) -> AttributedString {
+}
+
+extension World {
+    func wikiText(_ section: WikiSection, body: String? = nil) -> AttributedString {
         var result = AttributedString()
-        let parts = section.body.components(separatedBy: "[[")
+        let parts = (body ?? section.body).components(separatedBy: "[[")
         result += AttributedString(parts[0])
         for part in parts.dropFirst() {
             guard let end = part.range(of: "]]"),
@@ -309,7 +322,7 @@ struct WikiArticle: View {
                 continue
             }
             var label = AttributedString(link.label)
-            if world.page(link.target) != nil {
+            if page(link.target) != nil {
                 label.link = URL(string: "lorelia://page/" + link.target)
                 label.underlineStyle = .single
             } else {

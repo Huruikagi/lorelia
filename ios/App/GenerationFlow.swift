@@ -77,6 +77,22 @@ extension Book {
         }
     }
 
+    func expand(_ mode: ExpansionMode, onReady: @escaping (ExpansionReview) -> Void) {
+        guard canGenerate, let story, !reading, !creating, proposal == nil,
+              editor.complete, editor.pages.count < World.pageLimit else { return }
+        let source = ExpansionSource(world: editor, story: story, mode: mode)
+        run("設定のつながりを考えています", generation: .expansion) {
+            let request = try source.request()
+            let previous = self.metrics
+            defer { self.metrics = previous }
+            let stream = try await self.generate(request, showText: false)
+            try Task.checkCancellation()
+            let review = try source.preview(stream)
+            try Task.checkCancellation()
+            onReady(review)
+        }
+    }
+
     func revisePage(_ page: WikiPage, instruction: String) {
         guard canGenerate, !reading, !creating, !instruction.trimmed.isEmpty else { return }
         var world = editor

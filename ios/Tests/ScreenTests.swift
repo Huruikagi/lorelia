@@ -158,7 +158,28 @@ final class ScreenTests: XCTestCase {
         #else
         let developerScreens: [(String, AnyView)] = []
         #endif
+        let studio = Book(defaults: defaults)
+        studio.display(story)
+        studio.editor.pages[0].avatar = avatarPresets()[4]
+        studio.screen = .settings
+        studio.consent = true
+        studio.applyCatalog(book.choices)
+        studio.editor.pages[1].sections[0].body = "王都で最も古い石造りの門。夕暮れには鐘の音が響く。"
+        let focus = studio.editor.pages[1]
+        let expansion = ExpansionSource(world: studio.editor, story: story, mode: .focus(id: focus.id))
+        let review = try expansion.preview(StoryFixtures.expansion(studio.editor))
         let screens: [(String, AnyView)] = developerScreens + [
+            ("expand-studio", AnyView(ScrollView {
+                VStack(alignment: .leading, spacing: 20) { WorldStudio(book: studio) }.padding(20)
+            }.background(Color.paper).readingAppearance())),
+            ("expand", AnyView(ExpansionSheet(book: studio))),
+            ("expand-focus", AnyView(ExpansionSheet(book: studio, target: focus))),
+            ("expand-article", AnyView(NavigationStack {
+                WikiArticle(world: studio.editor, page: focus, deepen: {}) { _ in }
+            }.readingAppearance())),
+            ("expand-pick", AnyView(ExpansionPicker(world: studio.editor, selected: .constant(focus)))),
+            ("expand-review", AnyView(ExpansionSheet(book: studio, review: review))),
+            ("expand-review-dark", AnyView(ExpansionSheet(book: studio, review: review))),
             ("interlude", AnyView(InterludeReader(book: sideBook, revision: sideState.revision, item: item))),
             ("interlude-dark", AnyView(InterludeReader(book: savedBook, revision: savedState.revision, item: savedItem))),
             ("interlude-scene", AnyView(StoryPage(book: sideBook, story: sideState, opening: try XCTUnwrap(sideState.opening))
@@ -289,7 +310,7 @@ final class ScreenTests: XCTestCase {
         if name.hasPrefix("interlude") || name.hasPrefix("calendar") || pages.contains(name) {
             try await Task.sleep(for: .milliseconds(400))
         }
-        if name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")
+        if name.hasPrefix("expand") || name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")
             || name.hasPrefix("photo-") || faces.contains(name) {
             try await Task.sleep(for: .milliseconds(650))
         }
