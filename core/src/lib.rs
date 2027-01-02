@@ -10,6 +10,7 @@ mod branch;
 mod calendar;
 mod dice;
 mod interlude;
+mod inventory;
 mod journal;
 mod memory;
 mod mob;
@@ -28,6 +29,7 @@ pub use avatar::*;
 pub use calendar::*;
 pub use dice::*;
 pub use interlude::*;
+pub use inventory::{Belonging, Inventory, ItemMemory};
 pub use journal::*;
 pub use memory::*;
 pub use mob::*;
@@ -62,6 +64,8 @@ pub enum StoryError {
     InvalidRecord,
     #[error("Invalid attribute change")]
     InvalidAttribute,
+    #[error("Invalid inventory change")]
+    InvalidInventory,
     #[error("Inconsistent story time or activity")]
     TimelineMismatch,
 }

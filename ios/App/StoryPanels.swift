@@ -8,6 +8,11 @@ struct StoryPanel: View {
         NavigationStack {
             Group {
                 switch panel {
+                case .inventory:
+                    if let world = book.story?.world,
+                       let history = SharedHistory(local: book.local, story: book.story, book: book) {
+                        InventoryView(history: history, world: world, editable: true)
+                    }
                 case .library: LibraryView(book: book, saves: false)
                 case .saves: LibraryView(book: book, saves: true)
                 case .narration: NarrationSettings(book: book, draft: book.narration)

@@ -71,6 +71,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
+        case inventory
         case library, saves, preferences, narration, display, suggestions, diagnostics, performance, rewrite, advance
         #if LORELIA_DEBRIEF
         case debrief
@@ -262,7 +263,8 @@ final class Book: ObservableObject {
                     switch storage {
                     case .TimelineMismatch: self.error = "作中の時間と出来事が一致しなかったため、保存していません。もう一度生成してください。"
                     case .InvalidRecord: self.error = "場面の記録を読み取れませんでした。本文と設定は保存していません。もう一度生成してください。"
-                    case .InvalidAttribute: self.error = "数値や状態の変更を確認できなかったため、場面を保存しませんでした。もう一度生成してください。"
+                    case .InvalidAttribute: self.error = "数値や所持金の変更を確認できなかったため、場面を保存しませんでした。もう一度生成してください。"
+                    case .InvalidInventory: self.error = "持ち物や装備の変更を確認できなかったため、場面を保存しませんでした。もう一度生成してください。"
                     case .InvalidSuggestions: self.error = "候補を読み取れませんでした。下書きはそのままです。"
                     case .WrongStage: self.error = "この操作は今の場面では使えません。"
                     case .InvalidWorld: self.error = "設定を読み取れません。題名、舞台、あなたの役、最初の状況と各ページの入力を確認してください。"

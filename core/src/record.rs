@@ -28,6 +28,8 @@ struct Entry {
 #[serde(deny_unknown_fields)]
 struct Changes {
     #[serde(default)]
+    inventory: Vec<crate::inventory::Change>,
+    #[serde(default)]
     attributes: Vec<crate::attributes::Operation>,
     #[serde(default)]
     events: Vec<crate::agenda::Event>,
@@ -263,6 +265,7 @@ impl SceneRecord {
             },
             recap,
             crate::people::SceneNotes {
+                inventory: changes.inventory,
                 attributes: changes.attributes,
                 agenda: crate::agenda::Patch {
                     events: changes.events,

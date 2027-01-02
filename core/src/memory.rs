@@ -147,7 +147,16 @@ impl StoryStore {
         let narrating = prompt.is_some() || state.opening.is_none();
         if state.opening.is_some() {
             context.push_str(&self.current(&state.revision, |db, book| {
-                crate::attributes::context(db, book, state.turn_count, base, narrating)
+                let mut data =
+                    crate::attributes::context(db, book, state.turn_count, base, narrating)?;
+                data.push_str(&crate::inventory::context(
+                    db,
+                    book,
+                    state.turn_count,
+                    base,
+                    narrating,
+                )?);
+                Ok(data)
             })?);
         }
         if let Some(prompt) = prompt {
@@ -190,6 +199,7 @@ impl StoryStore {
         let mut request = world::scene(context);
         if narrating {
             request.instructions.push_str(crate::attributes::GUIDE);
+            request.instructions.push_str(crate::inventory::GUIDE);
             request.instructions.push_str(crate::secrets::GUIDE);
             request.instructions.push_str(crate::people::GUIDE);
             request.instructions.push_str(crate::agenda::GUIDE);

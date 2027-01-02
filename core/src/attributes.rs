@@ -278,7 +278,7 @@ pub(crate) fn save(
     book: &str,
     scene: i64,
     world: &World,
-    ops: Vec<Operation>,
+    changes: (Vec<Operation>, Vec<crate::inventory::Charge>),
     public: [&str; 3],
     private: &mut Vec<String>,
 ) -> Result<()> {
@@ -287,7 +287,33 @@ pub(crate) fn save(
     let mut items = read(db, book, u32::MAX)?.1;
     let original = items.clone();
     items.retain(|a| attached(world, &a.page));
+    let (ops, charges) = changes;
     apply(&mut items, world, ops)?;
+    let modified: HashSet<_> = original
+        .iter()
+        .filter(|a| !items.contains(a))
+        .map(|a| &a.id)
+        .collect();
+    for payment in charges {
+        let mut wallets = items.iter_mut().filter(|a| {
+            a.page == world.player
+                && a.public
+                && a.name.starts_with("所持金")
+                && payment.wallet.as_ref().is_none_or(|id| *id == a.id)
+        });
+        let wallet = wallets.next().ok_or(INVALID)?;
+        if wallets.next().is_some() || modified.contains(&wallet.id) {
+            return Err(INVALID);
+        }
+        let AttributeValue::Number { amount, .. } = &mut wallet.value else {
+            return Err(INVALID);
+        };
+        *amount = amount
+            .checked_sub(payment.total)
+            .filter(|n| *n >= 0)
+            .ok_or(INVALID)?;
+        wallet.value.check()?;
+    }
     let hidden = || original.iter().chain(&items).filter(|a| !a.public);
     for a in hidden() {
         if public.iter().any(|text| disclosed(a, text)) {

@@ -16,6 +16,7 @@ pub(crate) const GUIDE: &str = r#"
 
 #[derive(Default)]
 pub(crate) struct SceneNotes {
+    pub inventory: Vec<crate::inventory::Change>,
     pub attributes: Vec<crate::attributes::Operation>,
     pub agenda: crate::agenda::Patch,
     pub secrets: crate::secrets::SecretPatch,
@@ -96,12 +97,14 @@ impl SceneNotes {
             .agenda
             .save(db, book, scene, world, public, &mut secrets)?;
         private.extend(secrets.save(db, book, scene, turn, public)?);
+        let charges =
+            crate::inventory::save(db, book, scene, world, self.inventory, public, &mut private)?;
         crate::attributes::save(
             db,
             book,
             scene,
             world,
-            self.attributes,
+            (self.attributes, charges),
             public,
             &mut private,
         )?;

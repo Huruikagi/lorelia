@@ -175,6 +175,7 @@ impl StoryStore {
                 ),
             };
             if !matches!(pending.operation, Operation::Append(_)) {
+                crate::inventory::rewind(tx, book, ordinal)?;
                 crate::StoryJournal::discard_turn(tx, book, ordinal)?;
                 tx.execute(
                     "DELETE FROM turns WHERE book=?1 AND ordinal=?2",

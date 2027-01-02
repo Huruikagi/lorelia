@@ -95,6 +95,9 @@ struct Reader: View {
             Spacer()
             if book.vault.session != nil {
                 if book.reading {
+                    Button { book.draftCursor.finishTyping(); book.panel = .inventory } label: {
+                        Image(systemName: "bag").frame(width: 40, height: 44)
+                    }.accessibilityLabel("持ち物と装備").disabled(book.busy)
                     Button { book.screen = .settings } label: {
                         Image(systemName: "book").frame(width: 40, height: 44)
                     }.accessibilityLabel("舞台設定").disabled(book.busy)

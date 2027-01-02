@@ -143,6 +143,21 @@ actor LocalStory {
         try database().recordAt(revision: state.revision, turn: turn)
     }
 
+    func inventory(_ state: StorySnapshot, through: UInt32? = nil) throws -> Inventory {
+        try Task.checkCancellation()
+        return try database().inventory(revision: state.revision, through: through)
+    }
+
+    func itemMemories(_ state: StorySnapshot, id: String, through: UInt32) throws -> [ItemMemory] {
+        try Task.checkCancellation()
+        return try database().itemMemories(revision: state.revision, id: id, through: through)
+    }
+
+    func correct(_ state: StorySnapshot, item: Belonging) throws -> StorySnapshot {
+        try Task.checkCancellation()
+        return try database().correctItem(revision: state.revision, item: item)
+    }
+
     func attributes(_ state: StorySnapshot, through: UInt32) throws -> [PublicAttribute] {
         try Task.checkCancellation()
         return try database().publicAttributes(revision: state.revision, through: through)

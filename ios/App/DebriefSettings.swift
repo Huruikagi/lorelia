@@ -64,6 +64,7 @@ private extension GenerationCheck {
         case .invalidSearch: "検索要求が不正"
         case .invalidDice: "判定条件が不正"
         case .invalidAttribute: "数値・状態の変更が不正"
+        case .invalidInventory: "持ち物や装備の変更が不正"
         case .invalidRecord: "場面の記録が不正"
         case .timelineMismatch: "作中日時が不一致"
         case .invalidWorld: "設定の検証に失敗"

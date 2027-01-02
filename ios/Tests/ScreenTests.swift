@@ -207,7 +207,24 @@ final class ScreenTests: XCTestCase {
         let attrWorld = try XCTUnwrap(attrState.world)
         let attrRecord = try await attrLocal.archive(attrState, turn: 1)
         let attrHistory = SharedHistory(local: attrLocal, story: attrState, book: attrBook)
+        let bagLocal = LocalStory(subject: "bag-preview", root: root)
+        let bagState = try await StoryFixtures.inventory(bagLocal)
+        let bagBook = Book(defaults: defaults)
+        bagBook.local = bagLocal
+        bagBook.display(bagState)
+        let bagWorld = try XCTUnwrap(bagState.world)
+        let bagHistory = try XCTUnwrap(SharedHistory(local: bagLocal, story: bagState, book: bagBook))
+        let bag = try await bagLocal.inventory(bagState)
+        let gift = try XCTUnwrap(bag.items.first { $0.name == "髪飾り" })
         let screens: [(String, AnyView)] = developerScreens + [
+            ("bag", AnyView(StoryPanel(book: bagBook, panel: .inventory))),
+            ("bag-worn", AnyView(NavigationStack {
+                InventoryView(history: bagHistory, world: bagWorld, editable: true, tab: .worn)
+            }.readingAppearance())),
+            ("bag-gift", AnyView(NavigationStack {
+                ItemDetail(history: bagHistory, world: bagWorld, item: gift, slots: bag.slots, editable: true)
+            }.readingAppearance())),
+            ("bag-edit", AnyView(ItemCorrection(history: bagHistory, world: bagWorld, slots: bag.slots, draft: gift) {})),
             ("attributes", AnyView(NavigationStack {
                 WikiArticle(world: attrWorld, page: attrWorld.pages[0], memories: attrHistory) { _ in }
             }.readingAppearance())),
@@ -386,7 +403,7 @@ final class ScreenTests: XCTestCase {
         let faces = ["standard", "default", "alignment-dark", "journal", "journal-pins", "mobs", "mob-roster",
                      "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"]
         if name.hasPrefix("branch") || name.hasPrefix("interlude") || name.hasPrefix("calendar")
-            || name.hasPrefix("attributes") || pages.contains(name) {
+            || name.hasPrefix("attributes") || name.hasPrefix("bag") || pages.contains(name) {
             try await Task.sleep(for: .milliseconds(400))
         }
         if name.hasPrefix("relations") || name.hasPrefix("expand") || name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")

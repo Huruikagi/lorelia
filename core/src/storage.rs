@@ -216,6 +216,20 @@ impl StoryStore {
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS scene_inventory (
+                scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
+                data TEXT NOT NULL, edits TEXT
+            );
+            CREATE TABLE IF NOT EXISTS item_memories (
+                scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                item TEXT NOT NULL, note TEXT NOT NULL, PRIMARY KEY(item,scene)
+            );
+            CREATE TABLE IF NOT EXISTS inventory_edits (
+                book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS saved_inventory_edits (
+                slot TEXT PRIMARY KEY REFERENCES checkpoints(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS scene_attributes (
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
@@ -409,6 +423,10 @@ impl StoryStore {
                 "INSERT INTO saved_journals SELECT ?1,data FROM journals WHERE book=?2",
                 params![slot, state.world_id],
             )?;
+            tx.execute(
+                "INSERT INTO saved_inventory_edits SELECT ?1,data FROM inventory_edits WHERE book=?2",
+                params![slot, state.world_id],
+            )?;
             Ok(())
         })
     }
@@ -431,6 +449,11 @@ impl StoryStore {
             tx.execute("DELETE FROM journals WHERE book=?1", [book])?;
             tx.execute(
                 "INSERT INTO journals SELECT ?1,data FROM saved_journals WHERE slot=?2",
+                params![book, id],
+            )?;
+            tx.execute("DELETE FROM inventory_edits WHERE book=?1", [book])?;
+            tx.execute(
+                "INSERT INTO inventory_edits SELECT ?1,data FROM saved_inventory_edits WHERE slot=?2",
                 params![book, id],
             )?;
             tx.execute("DELETE FROM turns WHERE book=?1", [book])?;

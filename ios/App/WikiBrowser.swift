@@ -181,6 +181,11 @@ struct WikiBrowser: View {
                     Section("ダイス判定") { DiceView(roll: roll, display: .detail) }
                 }
                 RecordChanges(record: record, attributes: values.filter(\.changed)) { path.append(.article($0)) }
+                if let memories {
+                    NavigationLink {
+                        InventoryView(history: memories, world: world)
+                    } label: { Label("このときの持ち物", systemImage: "bag") }
+                }
             }
             Section {
                 Text(world.title).font(.title2.bold())
