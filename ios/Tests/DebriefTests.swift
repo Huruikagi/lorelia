@@ -41,6 +41,177 @@ final class DebriefTests: XCTestCase {
         XCTFail("Review did not finish")
     }
 
+    @MainActor func testLegacyAccountKeepsSceneOnlyAndOldRowsExportWithTarget() throws {
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        defaults.set("always", forKey: "lorelia.debrief.mode.old")
+        let center = DebriefCenter(account: "old", defaults: defaults)
+        XCTAssertEqual(center.mode, .always)
+        XCTAssertEqual(center.targets, [.scene])
+        for target in DebriefTarget.allCases where target != .scene {
+            XCTAssertNil(center.begin(target: target, model: "test"))
+        }
+        let review = try XCTUnwrap(center.begin(turn: 3, model: "test"))
+        review.receive(request, StoryStream(text: "本文", completed: true))
+        review.check(.saved)
+        center.setTarget(.scene, enabled: false)
+        center.finish(review, session: nil)
+        XCTAssertEqual(center.running, 0)
+        XCTAssertTrue(DebriefCenter(account: "old", defaults: defaults).targets.isEmpty)
+        center.setTarget(.page, enabled: true)
+        XCTAssertEqual(DebriefCenter(account: "old", defaults: defaults).targets, [.page])
+        XCTAssertEqual(DebriefCenter(account: "another", defaults: defaults).targets, [.scene])
+        center.setMode(.off)
+        XCTAssertNil(center.begin(target: .page, model: "test"))
+
+        var old = review.row
+        old.target = nil
+        let bytes = try JSONEncoder().encode(old)
+        XCTAssertFalse(String(decoding: bytes, as: UTF8.self).contains(#""target""#))
+        let decoded = try JSONDecoder().decode(DebriefRecord.self, from: bytes)
+        XCTAssertEqual(decoded.title, "本編・ターン3")
+        XCTAssertTrue(try DebriefRecord.jsonLines([decoded]).contains(#""target":"scene""#))
+    }
+
+    @MainActor func testEachOperationReviewsOnlyRejectedResultsInAnomalyMode() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        let fake = FakeReview()
+        let center = DebriefCenter(account: LocalStory(subject: "one").accountKey, defaults: defaults, root: root) { _, _, data in
+            try await fake.respond(data, answer: #"{"findings":[]}"#)
+        }
+        let cases: [(GenerationKind, ExpansionMode?, DebriefTarget, GenerationCheck, GenerationCheck)] = [
+            (.world, nil, .world, .saved, .invalidWorld),
+            (.revision, nil, .revision, .preview, .invalidRevision),
+            (.page, nil, .page, .preview, .invalidPage),
+            (.expansion, .broaden, .broaden, .preview, .invalidExpansion),
+            (.expansion, .deepen, .deepen, .preview, .invalidExpansion),
+            (.suggestions, nil, .suggestions, .suggested, .invalidSuggestions),
+            (.interlude, nil, .interlude, .saved, .invalidInterlude)
+        ]
+        XCTAssertEqual(DebriefTarget(kind: .expansion, expansion: .focus(id: "page-id")), .deepen)
+        XCTAssertNil(DebriefTarget(kind: .expansion))
+        center.setMode(.anomalies)
+        for (kind, expansion, target, success, failure) in cases {
+            XCTAssertEqual(DebriefTarget(kind: kind, expansion: expansion), target)
+            center.setTarget(target, enabled: true)
+            let stream = StoryStream(text: "応答の原文", completed: true)
+            let ok = try XCTUnwrap(center.begin(target: target, model: "test"))
+            let value = try await ok.resolve(request, stream) { _ in 42 }
+            XCTAssertEqual(value, 42)
+            XCTAssertEqual(ok.row.checks, [success])
+            XCTAssertFalse(ok.row.anomaly)
+            center.finish(ok, session: session)
+            XCTAssertEqual(center.running, 0)
+            let rejected = try XCTUnwrap(center.begin(target: target, model: "test"))
+            do {
+                try await rejected.resolve(request, stream) { response -> Void in
+                    switch target {
+                    case .interlude: throw StoryError.InvalidRecord
+                    case .suggestions: _ = try parseSuggestions(text: response.text)
+                    default: throw Failure("形式不正")
+                    }
+                }
+                XCTFail("Validation must still fail")
+            } catch {
+                XCTAssertEqual(rejected.row.checks, [failure])
+                XCTAssertTrue(rejected.row.anomaly)
+            }
+            center.finish(rejected, session: session)
+            center.finish(rejected, session: session)
+            try await waitFor { center.running == 0 }
+            let last = await fake.last
+            XCTAssertTrue(last.contains(target.rawValue) && last.contains(failure.rawValue))
+            XCTAssertTrue(Finding.guide(for: target).contains(target.focus))
+        }
+        try await waitFor { center.rows.count == cases.count * 2 }
+        let calls = await fake.calls
+        XCTAssertEqual(calls, cases.count)
+        XCTAssertEqual(center.rows.filter { $0.status == .clean }.count, cases.count)
+        let export = try DebriefRecord.jsonLines(center.rows)
+        for raw in ["応答の原文", "形式不正", "秘密", "非公開", #""turn":"#] {
+            XCTAssertFalse(export.contains(raw))
+        }
+    }
+
+    @MainActor func testSlowReviewDoesNotBlockPreviewAdoptionOrNextOperation() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        let local = LocalStory(subject: "one", root: root)
+        let state = try await StoryFixtures.longStory(local, turns: 1)
+        let book = Book(defaults: defaults)
+        book.display(state)
+        book.screen = .settings
+        book.draft = "書きかけの台詞"
+        let source = ExpansionSource(world: book.editor, story: state, mode: .broaden)
+        let gate = AsyncStream<Void>.makeStream()
+        defer { gate.continuation.finish() }
+        let center = DebriefCenter(account: local.accountKey, defaults: defaults, root: root) { _, _, _ in
+            for await _ in gate.stream {}
+            throw URLError(.timedOut)
+        }
+        center.setTarget(.broaden, enabled: true)
+        center.setMode(.always)
+        let review = try XCTUnwrap(center.begin(target: .broaden, model: "test"))
+        let preview = try await review.resolve(source.request(), StoryFixtures.expansion(book.editor)) {
+            try source.preview($0)
+        }
+        center.finish(review, session: session)
+        XCTAssertEqual(review.row.title, "世界を広げる")
+        XCTAssertEqual(review.row.checks, [.preview])
+        await Task.yield()
+        XCTAssertEqual(center.running, 1)
+        try preview.adopt(into: book)
+        XCTAssertNotNil(center.begin(turn: 2, model: "test"))
+        gate.continuation.finish()
+        try await waitFor { center.running == 0 }
+        XCTAssertEqual(center.rows.count, 1)
+        XCTAssertEqual(center.rows.first?.status, .failed)
+        XCTAssertEqual(book.editor, preview.proposal.world)
+        XCTAssertEqual(book.draft, "書きかけの台詞")
+    }
+
+    @MainActor func testManualInterludeUsesOnlySubmittedReportAndSurvivesExcludedGeneration() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        let suite = UUID().uuidString
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { try? FileManager.default.removeItem(at: root); defaults.removePersistentDomain(forName: suite) }
+        let local = LocalStory(subject: "one", root: root)
+        let (state, item) = try await StoryFixtures.interlude(local)
+        let plan = try await local.planReading(state.revision, item)
+        let fake = FakeReview()
+        let center = DebriefCenter(account: local.accountKey, defaults: defaults, root: root) { _, _, data in
+            try await fake.respond(data, answer: "fail")
+        }
+        center.setMode(.manual)
+        center.setTarget(.interlude, enabled: true)
+        let review = try XCTUnwrap(center.begin(target: .interlude, turn: item.turn, model: "test"))
+        let response = StoryStream(text: "リゼは船員に尋ねた。", completed: true)
+        let saved = try await review.resolve(plan, response) {
+            try await local.finishReading(state.revision, item, stream: $0)
+        }
+        center.finish(review, session: session)
+        XCTAssertNil(center.begin(target: .world, model: "test"))
+        XCTAssertEqual(center.pending?.title, "仲間の幕間・ターン1")
+        center.runManual(session: session)
+        center.runManual(session: session)
+        try await waitFor { center.running == 0 }
+        let reread = try await local.reading(state.revision, item)
+        XCTAssertEqual(reread, saved)
+        XCTAssertEqual(center.rows.first?.status, .failed)
+        let calls = await fake.calls
+        let content = await fake.last
+        XCTAssertEqual(calls, 1)
+        XCTAssertTrue(content.contains("明日の朝") && content.contains(response.text))
+        XCTAssertFalse(content.contains("隠し通路") || content.contains("北門"))
+        XCTAssertFalse(try DebriefRecord.jsonLines(center.rows).contains("リゼ"))
+    }
+
     @MainActor func testOneReviewForRetryAndSearchWithoutLeakingAnyMaterial() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         let suite = UUID().uuidString

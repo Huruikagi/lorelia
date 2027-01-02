@@ -27,7 +27,7 @@ final class SceneGenerationTests: XCTestCase {
         let scene = SceneGeneration(book: Book(), local: local, turn: turn, direction: direction)
         #if LORELIA_DEBRIEF
         var tracked = scene
-        tracked.review = TurnReview(mode: .manual, turn: 2, model: "test", rewrite: false, epoch: UUID())
+        tracked.review = GenerationReview(mode: .manual, turn: 2, model: "test", rewrite: false, epoch: UUID())
         try await check(tracked, state)
         #else
         try await check(scene, state)

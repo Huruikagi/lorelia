@@ -26,7 +26,7 @@ struct SceneGeneration {
     let turn: PendingTurn
     let direction: SceneDirection
     #if LORELIA_DEBRIEF
-    var review: TurnReview?
+    var review: GenerationReview?
     #endif
 
     // A search and a time correction share a single follow-up. Neither path

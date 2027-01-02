@@ -44,6 +44,7 @@ actor DebriefLog {
 @MainActor final class DebriefCenter: ObservableObject {
     typealias Evaluate = @Sendable (Session, String, ReviewMaterial) async throws -> StoryStream
     @Published private(set) var mode: DebriefMode
+    @Published private(set) var targets: Set<DebriefTarget>
     @Published private(set) var rows: [DebriefRecord] = []
     @Published private(set) var pending: DebriefRecord?
     @Published private(set) var running = 0
@@ -52,6 +53,7 @@ actor DebriefLog {
     private let account: String
     private let defaults: UserDefaults
     private let key: String
+    private let targetsKey: String
     private let log: DebriefLog
     private let evaluate: Evaluate
     private var material: ReviewMaterial?
@@ -71,6 +73,9 @@ actor DebriefLog {
         let key = "lorelia.debrief.mode." + account
         self.key = key
         mode = DebriefMode(rawValue: defaults.string(forKey: key) ?? "") ?? .off
+        let targetsKey = "lorelia.debrief.targets." + account
+        self.targetsKey = targetsKey
+        targets = Set(defaults.stringArray(forKey: targetsKey)?.compactMap(DebriefTarget.init(rawValue:)) ?? [.scene])
     }
 
     func setMode(_ value: DebriefMode) {
@@ -80,14 +85,26 @@ actor DebriefLog {
         defaults.set(value.rawValue, forKey: key)
     }
 
-    func begin(turn: UInt32, model: String, rewrite: Bool) -> TurnReview? {
-        guard mode != .off else { return nil }
-        forget()
-        return TurnReview(mode: mode, turn: turn, model: model, rewrite: rewrite, epoch: epoch)
+    func setTarget(_ target: DebriefTarget, enabled: Bool) {
+        guard targets.contains(target) != enabled else { return }
+        if enabled {
+            targets.insert(target)
+        } else {
+            cancel()
+            targets.remove(target)
+        }
+        defaults.set(targets.map(\.rawValue).sorted(), forKey: targetsKey)
     }
 
-    func finish(_ review: TurnReview, session: Session?, roll: Int = Int.random(in: 0..<100)) {
-        guard mode != .off, review.epoch == epoch, let data = review.take() else { return }
+    func begin(target: DebriefTarget = .scene, turn: UInt32? = nil, model: String, rewrite: Bool = false) -> GenerationReview? {
+        guard mode != .off, targets.contains(target) else { return nil }
+        forget()
+        return GenerationReview(mode: mode, target: target, turn: turn, model: model, rewrite: rewrite, epoch: epoch)
+    }
+
+    func finish(_ review: GenerationReview, session: Session?, roll: Int = Int.random(in: 0..<100)) {
+        guard mode != .off, review.epoch == epoch, targets.contains(review.row.operation),
+              let data = review.take() else { return }
         let row = review.row
         if mode == .manual {
             pending = row

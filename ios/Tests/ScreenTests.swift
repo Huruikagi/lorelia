@@ -181,7 +181,11 @@ final class ScreenTests: XCTestCase {
         その一言を聞いたとたん、足の裏がじんと痛みだした。ずいぶん歩いたんだな、とリゼは思った。
         """, completed: true))
         #if LORELIA_DEBRIEF
-        let developerScreens = [("debrief", AnyView(StoryPanel(book: sideBook, panel: .debrief)))]
+        let center = try XCTUnwrap(sideBook.debrief)
+        let developerScreens = [
+            ("debrief", AnyView(StoryPanel(book: sideBook, panel: .debrief))),
+            ("debrief-targets", AnyView(NavigationStack { DebriefTargets(center: center) }.readingAppearance()))
+        ]
         #else
         let developerScreens: [(String, AnyView)] = []
         #endif

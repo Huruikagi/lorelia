@@ -21,7 +21,7 @@ if minimum != "17.4":
     sys.exit("Expected the iOS 17.4 deployment target.")
 
 binary = Path(sys.argv[1]).with_name(app["CFBundleExecutable"]).read_bytes()
-enabled = b"lorelia.debrief.mode." in binary
-if enabled != (os.environ.get("LORELIA_FEATURES") == "LORELIA_DEBRIEF"):
+enabled = os.environ.get("LORELIA_FEATURES") == "LORELIA_DEBRIEF"
+if any((key in binary) != enabled for key in (b"lorelia.debrief.mode.", b"lorelia.debrief.targets.")):
     sys.exit("Unexpected AI debrief feature in device binary.")
 print("AI debrief compiled:", enabled)

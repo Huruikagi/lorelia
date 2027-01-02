@@ -43,12 +43,35 @@ private struct ExportPreview: View {
     }
 }
 
-private extension DebriefRecord {
-    var title: String { turnLabel(turn) + (rewrite ? "（再生成）" : "") }
+extension DebriefRecord {
+    var title: String {
+        operation.label + (turn.map { "・" + turnLabel($0) } ?? "") + (rewrite ? "（再生成）" : "")
+    }
     var searchLabel: String {
         guard searched else { return "なし" }
         guard let sceneHits, let sectionHits else { return "要求不正" }
         return "場面 \(sceneHits) ／ 見出し \(sectionHits)"
+    }
+}
+
+private extension GenerationCheck {
+    var label: String {
+        switch self {
+        case .saved: "保存完了"
+        case .clarification: "確認の質問"
+        case .preview: "プレビュー作成"
+        case .suggested: "候補を取得"
+        case .invalidSearch: "検索要求が不正"
+        case .invalidRecord: "場面の記録が不正"
+        case .timelineMismatch: "作中日時が不一致"
+        case .invalidWorld: "設定の検証に失敗"
+        case .empty: "本文なし"
+        case .invalidRevision: "世界の修正案を読み取れず"
+        case .invalidPage: "ページの修正案を読み取れず"
+        case .invalidExpansion: "新規・追記案の検証に失敗"
+        case .invalidSuggestions: "候補を読み取れず"
+        case .invalidInterlude: "幕間の本文が不正"
+        }
     }
 }
 
@@ -63,14 +86,16 @@ private struct DebriefDetail: View {
                 LabeledContent("ビルド", value: row.build)
                 LabeledContent("プロンプト", value: row.promptVersion)
             }
-            Section("本編の実測値") {
-                LabeledContent("検索で返した件数", value: row.searchLabel)
-                LabeledContent("自動再試行", value: row.retried ? "あり" : "なし")
-                LabeledContent("検証", value: row.checks.map(\.rawValue).joined(separator: " → "))
+            Section("生成の実測値") {
+                if row.operation == .scene {
+                    LabeledContent("検索で返した件数", value: row.searchLabel)
+                    LabeledContent("自動再試行", value: row.retried ? "あり" : "なし")
+                }
+                LabeledContent("検証", value: row.checks.map(\.label).joined(separator: " → "))
             }
             Section("トークン数") {
                 ForEach(row.storyUsage.indices, id: \.self) { i in
-                    LabeledContent("本編 \(i+1)回目", value: row.storyUsage[i].label)
+                    LabeledContent("生成 \(i+1)回目", value: row.storyUsage[i].label)
                 }
                 LabeledContent("診断", value: row.status == .skipped ? "未実行" : row.reviewUsage.label)
             }
@@ -88,6 +113,41 @@ private struct DebriefDetail: View {
     }
 }
 
+struct DebriefTargets: View {
+    @ObservedObject var center: DebriefCenter
+    @State private var proposed: DebriefTarget?
+
+    var body: some View {
+        Form {
+            Section {
+                ForEach(DebriefTarget.allCases, id: \.self) { target in
+                    Toggle(isOn: Binding(get: { center.targets.contains(target) }, set: { enabled in
+                        if enabled { proposed = target }
+                        else { center.setTarget(target, enabled: false) }
+                    })) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            Text(target.label)
+                            Text(target.materials).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            } header: { Text("生成の種類と再送する資料") }
+              footer: {
+                Text("実行モードが無効の間は送信・記録しません。対象を外すと進行中の診断を中止し、手動用の資料も破棄します。")
+              }
+        }
+        .navigationTitle("診断対象").navigationBarTitleDisplayMode(.inline)
+        .alert("診断対象に追加しますか？",
+               isPresented: Binding(get: { proposed != nil }, set: { if !$0 { proposed = nil } }),
+               presenting: proposed) { target in
+            Button("追加する") { center.setTarget(target, enabled: true) }
+            Button("キャンセル", role: .cancel) {}
+        } message: { target in
+            Text("「\(target.label)」の診断時に、\(target.materials)のうち実際に使った内容と、指示・応答・検証結果をOpenAIへ再送します。追加の利用枠を使い、設定によってはクレジットを消費します。")
+        }
+    }
+}
+
 struct DebriefSettings: View {
     @ObservedObject var book: Book
     @ObservedObject var center: DebriefCenter
@@ -95,6 +155,13 @@ struct DebriefSettings: View {
     @State private var clearing = false
     @State private var preview: DebriefExport?
     @State private var exportError = false
+
+    private var selection: String {
+        if center.targets.isEmpty { return "選択なし" }
+        if center.targets == [.scene] { return "本編のみ" }
+        if center.targets.count == DebriefTarget.allCases.count { return "すべて" }
+        return "\(center.targets.count)種類"
+    }
 
     private var repeats: [String] {
         let groups = Dictionary(grouping: center.rows.flatMap(\.findings)) {
@@ -113,6 +180,11 @@ struct DebriefSettings: View {
                 })) {
                     ForEach(DebriefMode.allCases, id: \.self) { mode in Text(mode.label).tag(mode) }
                 }
+                NavigationLink {
+                    DebriefTargets(center: center)
+                } label: {
+                    LabeledContent("診断対象", value: selection)
+                }
                 if center.running > 0 {
                     HStack { ProgressView(); Text("\(center.running)件を診断中") }
                 }
@@ -120,11 +192,11 @@ struct DebriefSettings: View {
                     if let item = center.pending {
                         Button(item.title + "を診断する") { center.runManual(session: book.vault.session) }
                             .disabled(!book.consent)
-                    } else { Text("次の本編生成後に実行できます。").foregroundStyle(.secondary) }
+                    } else { Text("対象の生成後に実行できます。").foregroundStyle(.secondary) }
                 }
             } header: { Text("AIデブリーフィング") }
               footer: {
-                Text("本編の保存や検証後に最大1回、追加の利用枠を使います。異常時は検証エラーや検索の該当なしが対象です。手動では直近の資料を次の本編生成まで、最長10分間メモリに保持します。")
+                Text("対象の生成ごとに最大1回、追加の利用枠を使います。異常時は読み取り・検証の失敗や検索の該当なしが対象です。手動では次の対象の生成まで、最長10分間だけ資料をメモリに保持します。")
               }
             if !repeats.isEmpty {
                 Section("繰り返し出た指摘") {
@@ -164,7 +236,7 @@ struct DebriefSettings: View {
             Button(mode.label + "で有効にする") { center.setMode(mode) }
             Button("キャンセル", role: .cancel) {}
         } message: { _ in
-            Text("診断のたびに本編の指示・資料（設定、履歴、非公開記録を含む）、入力、応答、検索と再試行、検証結果をOpenAIへ再送します。追加の利用枠を使い、設定によってはクレジットを消費します。")
+            Text("診断対象は「\(selection)」です。選んだ生成で実際に使った指示・入力・資料（設定、履歴、非公開記録を含む場合があります）、応答、検索・再試行と検証結果をOpenAIへ再送します。追加の利用枠を使い、設定によってはクレジットを消費します。")
         }
         .confirmationDialog("実行中の診断と手動用の資料も破棄します。", isPresented: $clearing, titleVisibility: .visible) {
             Button("すべて削除", role: .destructive) { Task { await center.clear() } }

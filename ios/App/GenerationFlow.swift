@@ -49,6 +49,25 @@ extension Book {
         return response
     }
 
+    private func generate<T>(_ request: Generation, kind: GenerationKind, expansion: ExpansionMode? = nil,
+                             turn: UInt32? = nil, validate: @MainActor (StoryStream) async throws -> T) async throws -> T {
+        #if LORELIA_DEBRIEF
+        let review = DebriefTarget(kind: kind, expansion: expansion).flatMap {
+            consent ? debrief?.begin(target: $0, turn: turn, model: model) : nil
+        }
+        #endif
+        let stream = try await generate(request, showText: false)
+        #if LORELIA_DEBRIEF
+        if let review {
+            defer {
+                if !Task.isCancelled, consent { debrief?.finish(review, session: vault.session) }
+            }
+            return try await review.resolve(request, stream, using: validate)
+        }
+        #endif
+        return try await validate(stream)
+    }
+
     func plan() {
         guard canGenerate, let local, let story, !reading, proposal == nil else { return }
         let revising = !creating
@@ -57,22 +76,23 @@ extension Book {
         let kind: GenerationKind = revising ? .revision : .world
         run(revising ? "修正案を考えています" : "世界を作っています", generation: kind) {
             let plan = try planWorld(idea: text, current: revising ? self.editor : nil, detail: self.detail, eraMode: self.eraMode)
-            let result = try await self.generate(plan, showText: false)
-            let world: World
-            do {
-                world = revising ? try parseRevision(text: result.text, current: self.editor)
-                                 : try parseCreatedWorld(text: result.text, eraMode: self.eraMode)
-            }
-            catch { throw Failure("AIの応答から設定を読み取れませんでした。入力はそのままです。もう一度試してください。") }
-            if revising {
-                self.proposal = world
-            } else {
-                self.stage = "世界を保存中"
-                self.reportWorld(self.stage, units: 970, pages: world.pages.count)
-                let saved = try await local.apply(.create(world), to: story)
-                self.worldUnits = 1000
-                self.display(saved)
-                await WorldNotice.send(kind: kind, savedID: saved.worldId)
+            try await self.generate(plan, kind: kind) { result in
+                let world: World
+                do {
+                    world = revising ? try parseRevision(text: result.text, current: self.editor)
+                                     : try parseCreatedWorld(text: result.text, eraMode: self.eraMode)
+                }
+                catch { throw Failure("AIの応答から設定を読み取れませんでした。入力はそのままです。もう一度試してください。") }
+                if revising {
+                    self.proposal = world
+                } else {
+                    self.stage = "世界を保存中"
+                    self.reportWorld(self.stage, units: 970, pages: world.pages.count)
+                    let saved = try await local.apply(.create(world), to: story)
+                    self.worldUnits = 1000
+                    self.display(saved)
+                    await WorldNotice.send(kind: kind, savedID: saved.worldId)
+                }
             }
         }
     }
@@ -85,9 +105,9 @@ extension Book {
             let request = try source.request()
             let previous = self.metrics
             defer { self.metrics = previous }
-            let stream = try await self.generate(request, showText: false)
-            try Task.checkCancellation()
-            let review = try source.preview(stream)
+            let review = try await self.generate(request, kind: .expansion, expansion: mode) {
+                try source.preview($0)
+            }
             try Task.checkCancellation()
             onReady(review)
         }
@@ -102,9 +122,10 @@ extension Book {
         pageProposal = nil
         run("ページの修正案を考えています", generation: .page) {
             let plan = try planPage(world: draft, id: page.id, idea: instruction)
-            let result = try await self.generate(plan, showText: false)
-            do { self.pageProposal = try parsePage(text: result.text, world: draft, id: page.id) }
-            catch { throw Failure("修正案を読み取れませんでした。編集中のページはそのままです。") }
+            self.pageProposal = try await self.generate(plan, kind: .page) { result in
+                do { return try parsePage(text: result.text, world: draft, id: page.id) }
+                catch { throw Failure("修正案を読み取れませんでした。編集中のページはそのままです。") }
+            }
         }
     }
 
@@ -132,9 +153,11 @@ extension Book {
             // Leave the main scene's measurements and transcript untouched.
             let previous = self.metrics
             defer { self.metrics = previous }
-            let stream = try await self.generate(request, showText: false)
             do {
-                onSaved(try await local.finishReading(revision, item, stream: stream))
+                let text = try await self.generate(request, kind: .interlude, turn: item.turn) {
+                    try await local.finishReading(revision, item, stream: $0)
+                }
+                onSaved(text)
             } catch StoryError.InvalidRecord {
                 throw Failure("幕間の本文を読み取れなかったため、保存しませんでした。")
             }
@@ -145,8 +168,9 @@ extension Book {
         guard canGenerate, reading, let local, let story else { return }
         run("候補を考えています", generation: .suggestions) {
             let request = try await local.suggestions(story)
-            let result = try await self.generate(request, showText: false)
-            self.suggestions = try parseSuggestions(text: result.text)
+            self.suggestions = try await self.generate(request, kind: .suggestions, turn: story.turnCount) {
+                try parseSuggestions(text: $0.text)
+            }
             self.panel = .suggestions
         }
     }
