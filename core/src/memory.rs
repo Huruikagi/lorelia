@@ -22,6 +22,7 @@ const PAGE_CHARS: usize = 12000;
 #[derive(Debug)]
 pub(crate) struct SceneInput {
     pub request: Generation,
+    pub dreaming: crate::dreaming::Selection,
     pub time_target: Option<crate::advance::AdvanceTarget>,
     pub complete_sections: HashSet<(String, String)>,
 }
@@ -159,6 +160,7 @@ impl StoryStore {
                 Ok(data)
             })?);
         }
+        let mut dreaming = crate::dreaming::Selection::default();
         if let Some(prompt) = prompt {
             let mut related = format!("{prompt}\n{}", base.timeline.summary);
             for line in state.messages.iter().rev().take(2) {
@@ -193,11 +195,14 @@ impl StoryStore {
                     &related,
                     false,
                 )?);
+                dreaming =
+                    crate::dreaming::select(db, book, state.turn_count, &related, &mut context)?;
                 Ok(())
             })?;
         }
         let mut request = world::scene(context);
         if narrating {
+            request.instructions.push_str(crate::dreaming::GUIDE);
             request.instructions.push_str(crate::attributes::GUIDE);
             request
                 .instructions
@@ -229,6 +234,7 @@ impl StoryStore {
         }
         Ok(SceneInput {
             request,
+            dreaming,
             time_target,
             complete_sections,
         })
@@ -445,7 +451,7 @@ fn clip_performance(text: &str, start: usize, limit: usize, snippet: String) -> 
 
 // Select at section granularity so a large unrelated page cannot displace
 // the player's identity, current location, companions or outstanding promises.
-fn selected(world: &World, terms: &[String]) -> Result<World> {
+pub(crate) fn selected(world: &World, terms: &[String]) -> Result<World> {
     let mut view = World {
         title: world.title.clone(),
         player: world.player.clone(),

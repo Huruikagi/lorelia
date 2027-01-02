@@ -39,6 +39,8 @@ impl StoryStore {
                 params![target, through, name],
             )?;
             copy_path(db, source, &target, through)?;
+            db.execute("INSERT INTO dreams SELECT ?1,d.data FROM turns t JOIN scene_dreams d ON d.scene=t.scene
+                WHERE t.book=?1 AND t.ordinal=?2",params![target,through])?;
             copy_photos(db, source, &target, World::decode(initial)?, &world)?;
             db.execute(
                 "INSERT INTO journals(book,data)
@@ -88,6 +90,7 @@ fn copy_path(db: &Connection, source: &str, target: &str, through: u32) -> Resul
         ("scene_attributes", "data"),
         ("scene_recurring", "data"),
         ("scene_conditions", "data"),
+        ("scene_dreams", "prior,data"),
         ("wallet_entries", "wallet,seq,note,delta,balance,opening"),
         ("scene_inventory", "data,edits"),
         ("item_memories", "item,note"),

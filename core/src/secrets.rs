@@ -11,12 +11,12 @@ pub(crate) const GUIDE: &str = r#"
 真相を今回の本文で実際に明かした時だけ同じJSONに "reveals":[{"topic":"該当のtopic","evidence":"今回の本文から発覚を示す箇所をそのまま引用"}] を加える。明らかになった事実だけを公開記録に反映し、残りは伏せる。新規・公開ともに該当しない場合は省略。専用記録や検索要求は物語中に書かない。
 "#;
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct Fact {
-    topic: String,
-    fact: String,
-    tags: Vec<String>,
+    pub topic: String,
+    pub fact: String,
+    pub tags: Vec<String>,
 }
 
 #[derive(Deserialize)]
@@ -28,6 +28,7 @@ pub(crate) struct Reveal {
 
 #[derive(Default)]
 pub(crate) struct SecretPatch {
+    pub staged: Vec<Fact>,
     pub facts: Vec<Fact>,
     pub reveals: Vec<Reveal>,
 }
@@ -38,7 +39,7 @@ fn valid(s: &str, max: usize) -> bool {
 
 // Only join events reached by this path. Empty fact = disclosure. Read
 // newest first so a disclosure masks its original without mutating it.
-fn events(db: &Connection, book: &str, through: u32) -> Result<Vec<Fact>> {
+pub(crate) fn events(db: &Connection, book: &str, through: u32) -> Result<Vec<Fact>> {
     let mut query = db.prepare(
         "SELECT topic,fact,tags FROM secrets JOIN turns t ON t.scene=secrets.scene
          WHERE t.book=?1 AND t.ordinal<=?2 ORDER BY t.ordinal DESC,topic",
@@ -104,6 +105,15 @@ pub(crate) fn context(
     ))
 }
 
+impl Fact {
+    pub fn valid(&self) -> bool {
+        valid(&self.topic, 60)
+            && valid(&self.fact, 180)
+            && (1..=6).contains(&self.tags.len())
+            && self.tags.iter().all(|s| valid(s, 40))
+    }
+}
+
 impl SecretPatch {
     pub fn record_event(&mut self, id: u32, at: &str, fact: String, tags: Vec<String>) {
         self.facts.push(Fact {
@@ -128,6 +138,14 @@ impl SecretPatch {
             .into_iter()
             .map(|f| (f.topic, f.fact))
             .collect();
+        let mut additions = self.facts;
+        for note in self.staged {
+            if self.reveals.iter().any(|r| r.topic == note.topic) {
+                existing.insert(note.topic, note.fact);
+            } else {
+                additions.push(note);
+            }
+        }
         for reveal in self.reveals {
             let Some(fact) = existing.get_mut(&reveal.topic) else {
                 return Err(StoryError::InvalidRecord);
@@ -144,12 +162,8 @@ impl SecretPatch {
                 params![scene, reveal.topic],
             )?;
         }
-        for note in self.facts {
-            if !valid(&note.topic, 60)
-                || !valid(&note.fact, 180)
-                || !(1..=6).contains(&note.tags.len())
-                || note.tags.iter().any(|s| !valid(s, 40))
-            {
+        for note in additions {
+            if !note.valid() {
                 return Err(StoryError::InvalidRecord);
             }
             if let Some(prior) = existing.get(&note.topic) {

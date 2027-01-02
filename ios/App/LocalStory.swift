@@ -129,6 +129,17 @@ actor LocalStory {
         return try database().saveJournal(revision: state.revision, journal: journal)
     }
 
+    func dream(_ state: StorySnapshot, mode: DreamMode) throws -> DreamPlan? {
+        try Task.checkCancellation()
+        return try database().planDream(revision: state.revision, mode: mode)
+    }
+
+    func finishDream(_ plan: DreamPlan, stream: StoryStream) throws {
+        try Task.checkCancellation()
+        guard stream.completed else { throw StoryError.InvalidRecord }
+        try database().finishDream(plan: plan, response: stream.text)
+    }
+
     func prepareTables(_ turn: PendingTurn) throws {
         try Task.checkCancellation()
         try database().prepareTables(pending: turn)

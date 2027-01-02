@@ -16,6 +16,9 @@ pub(crate) const GUIDE: &str = r#"
 
 #[derive(Default)]
 pub(crate) struct SceneNotes {
+    pub breakpoint: bool,
+    pub dreams: Vec<crate::dreaming::Progress>,
+    pub private_dreams: Vec<String>,
     pub invalid_target: bool,
     pub inventory: Vec<crate::inventory::Change>,
     pub attributes: Vec<crate::attributes::Operation>,
@@ -76,7 +79,10 @@ pub(crate) fn valid(text: &str, limit: usize) -> bool {
 }
 
 // Optional annotations must not cost the user an otherwise valid turn.
-fn items<T: serde::de::DeserializeOwned>(v: &Value, max: usize) -> impl Iterator<Item = T> + '_ {
+pub(crate) fn items<T: serde::de::DeserializeOwned>(
+    v: &Value,
+    max: usize,
+) -> impl Iterator<Item = T> + '_ {
     v.as_array()
         .into_iter()
         .flatten()
@@ -99,6 +105,7 @@ impl SceneNotes {
             .agenda
             .save(db, book, scene, world, public, &mut secrets)?;
         private.extend(secrets.save(db, book, scene, turn, public)?);
+        private.extend(self.private_dreams);
         let charges =
             crate::inventory::save(db, book, scene, world, self.inventory, public, &mut private)?;
         crate::attributes::save(

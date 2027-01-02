@@ -71,6 +71,7 @@ final class Book: ObservableObject {
     }
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
+        case dreaming
         case inventory
         case library, saves, preferences, narration, display, suggestions, diagnostics, performance, rewrite, advance
         #if LORELIA_DEBRIEF
@@ -82,16 +83,20 @@ final class Book: ObservableObject {
     var reading: Bool { screen == .current && story?.opening != nil }
     var unsaved: Bool { !creating && editor != story?.world }
     @Published private(set) var story: StorySnapshot?
+    let dreams = Dreaming()
     #if LORELIA_DEBRIEF
     private(set) var debrief: DebriefCenter?
     var local: LocalStory? {
         didSet {
+            dreams.bind(local, defaults: defaults)
             debrief?.cancel()
             debrief = local.map { DebriefCenter(account: $0.accountKey, defaults: defaults) }
         }
     }
     #else
-    var local: LocalStory?
+    var local: LocalStory? {
+        didSet { dreams.bind(local, defaults: defaults) }
+    }
     #endif
     @Published var pending = ""
     var pendingCast = SceneCast()
@@ -103,6 +108,7 @@ final class Book: ObservableObject {
     @Published var welcome = false
     @Published var consent = false {
         didSet {
+            if !consent { dreams.cancel() }
             #if LORELIA_DEBRIEF
             if !consent { debrief?.cancel() }
             #endif
@@ -178,6 +184,7 @@ final class Book: ObservableObject {
     }
 
     private func clearInputs() {
+        dreams.cancel()
         eraMode = .automatic
         idea = ""
         request = ""
@@ -293,6 +300,7 @@ final class Book: ObservableObject {
     }
 
     func updateStory(_ state: StorySnapshot, preserveEditor: Bool = false) {
+        if state.revision != story?.revision { dreams.cancel() }
         if transcript.revision != state.revision { transcript = TranscriptLinks() }
         story = state
         guard !preserveEditor else { return }
@@ -302,6 +310,7 @@ final class Book: ObservableObject {
 
     func changeLibrary(_ action: LibraryAction) {
         guard let local, let story else { return }
+        dreams.cancel()
         panel = nil
         run("保存データを更新中") {
             let next = try await local.apply(action, to: story)
@@ -386,14 +395,21 @@ final class Book: ObservableObject {
         try await catalog()
     }
 
+    private var renewal: Task<Session, Error>?
     func session() async throws -> Session {
-        guard var active = vault.session else { throw Failure("再接続してください。") }
-        if active.expiry.timeIntervalSinceNow < 60 {
-            active = try await Service.renew(active)
-            vault.session = active
-            try vault.save()
+        guard let active = vault.session else { throw Failure("再接続してください。") }
+        guard active.expiry.timeIntervalSinceNow < 60 else { return active }
+        if let renewal { return try await renewal.value }
+        let work = Task { @MainActor in
+            let renewed = try await Service.renew(active)
+            guard self.vault.session?.access == active.access else { throw CancellationError() }
+            self.vault.session = renewed
+            try self.vault.save()
+            return renewed
         }
-        return active
+        renewal = work
+        defer { renewal = nil }
+        return try await work.value
     }
 
     func catalog() async throws {
@@ -420,6 +436,7 @@ final class Book: ObservableObject {
     }
 
     func disconnect() {
+        dreams.cancel()
         run("接続を解除中") {
             let session = self.vault.session
             var disconnected = self.vault

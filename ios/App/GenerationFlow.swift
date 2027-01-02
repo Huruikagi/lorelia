@@ -184,6 +184,7 @@ extension Book {
         guard (opening || rewrite || validTurn), direction.count <= 500 else { return }
         let intent = SceneDirection(acting: acting, mismatch: mismatch, narration: narration, instruction: direction)
         rewriting = rewrite
+        if rewrite { dreams.cancel() }
         question = ""
         let kind: GenerationKind = rewrite ? .rewrite : opening ? .opening : .turn
         let stage = advance == nil ? "物語を生成中" : "時の流れを描いています"
@@ -221,6 +222,7 @@ extension Book {
             self.transcript = self.transcript.committing(saved, after: state)
             self.endInput(committed: true)
             self.updateStory(saved)
+            if !opening { self.startDream(manual: false) }
             if opening && !rewrite { self.draft = "" }
             self.suggestions = []
             self.idea = ""

@@ -170,6 +170,7 @@ struct StoryPage: View {
                         HStack {
                             Label("オートセーブ済み", systemImage: "checkmark.circle")
                             Spacer()
+                            DreamIndicator(dreams: book.dreams)
                             Text(turnLabel(story.turnCount))
                         }.font(.footnote).foregroundStyle(Color.pine).id("end")
                     }

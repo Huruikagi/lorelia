@@ -101,6 +101,7 @@ impl StoryStore {
             return Err(StoryError::WrongStage);
         }
         let frame = self.record_at(revision, state.turn_count)?;
+        let edited = state.world.as_ref() != Some(&frame.after);
         state.world = Some(frame.for_rewrite(state.world.take().ok_or(StoryError::WrongStage)?)?);
         if state.messages.is_empty() {
             state.opening = None;
@@ -110,7 +111,10 @@ impl StoryStore {
         state.messages.pop();
         let prompt = state.messages.pop().ok_or(StoryError::Storage)?;
         state.turn_count -= 1;
-        let request = self.compose(&state, Some(&prompt.content))?;
+        let mut request = self.compose(&state, Some(&prompt.content))?;
+        if edited {
+            request.dreaming.discard_additions();
+        }
         state.pending(request, Operation::Rewrite)
     }
 
@@ -158,13 +162,14 @@ impl StoryStore {
         &self,
         pending: Arc<PendingTurn>,
         reply: String,
-        frame: SceneRecord,
+        mut frame: SceneRecord,
         recap: String,
         notes: crate::people::SceneNotes,
     ) -> Result<StorySnapshot> {
         if reply.trim().is_empty() {
             return Err(StoryError::Empty);
         }
+        pending.input.dreaming.apply_additions(&mut frame);
         let raw = serde_json::to_vec(&frame).map_err(|_| StoryError::Storage)?;
         let data = miniz_oxide::deflate::compress_to_vec(&raw, 3);
         let world = frame.after.encode()?;
@@ -208,6 +213,15 @@ impl StoryStore {
                     .to_mut()
                     .push_str(&serde_json::to_string(roll).map_err(|_| StoryError::Storage)?);
             }
+            let mut notes = notes;
+            pending.input.dreaming.commit(
+                tx,
+                book,
+                scene,
+                ordinal,
+                &mut notes,
+                [&reply, &recap, &exposed],
+            )?;
             notes.save(
                 tx,
                 book,

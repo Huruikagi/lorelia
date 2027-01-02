@@ -13,20 +13,24 @@ atは今回の末尾での作中日時。summaryは未解決の事柄も引き�
 entriesには変化した見出しだけを {"page":"ページ名","category":"人物","heading":"人間関係","body":"その見出しの更新後の全文"} の形式で記録。既存の情報や[[リンク]]を失わず、該当するページや見出しがなければ新設できます。同名ページが複数あるときはidも指定。変更不要なら空配列。rulesは今回新たに決まった変更のみ。まだ施行されていない規則を現行の設定として書き換えません。どの形式例も作中の事実ではありません。
 "#;
 
-#[derive(Deserialize)]
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Entry {
+pub(crate) struct Entry {
     #[serde(default)]
-    id: String,
-    page: String,
-    category: String,
-    heading: String,
-    body: String,
+    pub id: String,
+    pub page: String,
+    pub category: String,
+    pub heading: String,
+    pub body: String,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Changes {
+    #[serde(default)]
+    breakpoint: serde_json::Value,
+    #[serde(default)]
+    dreams: serde_json::Value,
     #[serde(default)]
     inventory: Vec<crate::inventory::Change>,
     #[serde(default)]
@@ -110,7 +114,7 @@ pub fn visible_scene(text: String) -> String {
     }
 }
 
-fn update_section(
+pub(crate) fn update_section(
     world: &mut World,
     entry: Entry,
     seen: &mut HashSet<(String, String)>,
@@ -269,6 +273,9 @@ impl SceneRecord {
             },
             recap,
             crate::people::SceneNotes {
+                breakpoint: changes.breakpoint.as_bool().unwrap_or(false),
+                dreams: crate::people::items(&changes.dreams, 3).collect(),
+                private_dreams: vec![],
                 invalid_target: false,
                 inventory: changes.inventory,
                 attributes: changes.attributes,
@@ -289,6 +296,7 @@ impl SceneRecord {
                     pause: changes.pause,
                 },
                 secrets: crate::secrets::SecretPatch {
+                    staged: vec![],
                     facts: changes.secrets,
                     reveals: changes.reveals,
                 },

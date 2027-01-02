@@ -234,6 +234,7 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(entries.map(\.balance), [240, 270, 70, 100])
         XCTAssertEqual(Set(entries.map(\.id)).count, 4)
         let screens: [(String, AnyView)] = developerScreens + [
+            ("dream-settings", AnyView(StoryPanel(book: bagBook, panel: .dreaming))),
             ("calendar-recurring", AnyView(JournalView(book: bagBook, local: bagLocal, path: [.calendar]))),
             ("attributes-recurring", AnyView(NavigationStack {
                 WikiArticle(world: bagWorld, page: bagWorld.pages[0], memories: paidHistory) { _ in }

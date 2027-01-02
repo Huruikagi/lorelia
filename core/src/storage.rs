@@ -237,6 +237,16 @@ impl StoryStore {
                 PRIMARY KEY(wallet,scene,seq)
             );
             CREATE INDEX IF NOT EXISTS wallet_scene ON wallet_entries(scene);
+            CREATE TABLE IF NOT EXISTS dreams (
+                book TEXT PRIMARY KEY REFERENCES books(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS saved_dreams (
+                slot TEXT PRIMARY KEY REFERENCES checkpoints(id) ON DELETE CASCADE, data TEXT NOT NULL
+            );
+            CREATE TABLE IF NOT EXISTS scene_dreams (
+                scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
+                prior TEXT NOT NULL, data TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS scene_conditions (
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL
@@ -377,6 +387,7 @@ impl StoryStore {
         let world = bind_wiki(world);
         self.change(&revision, |tx, state| {
             if let Some(id) = &state.world_id {
+                crate::dreaming::discard_additions(tx,id)?;
                 tx.execute(
                     "UPDATE books SET world=?1,
                      initial=CASE WHEN NOT EXISTS(SELECT 1 FROM turns WHERE book=?2) THEN ?1 ELSE initial END,
@@ -442,6 +453,7 @@ impl StoryStore {
                 "INSERT INTO saved_inventory_edits SELECT ?1,data FROM inventory_edits WHERE book=?2",
                 params![slot, state.world_id],
             )?;
+            tx.execute("INSERT INTO saved_dreams SELECT ?1,data FROM dreams WHERE book=?2",params![slot,state.world_id])?;
             Ok(())
         })
     }
@@ -467,6 +479,8 @@ impl StoryStore {
                 params![book, id],
             )?;
             tx.execute("DELETE FROM inventory_edits WHERE book=?1", [book])?;
+            tx.execute("DELETE FROM dreams WHERE book=?1",[book])?;
+            tx.execute("INSERT INTO dreams SELECT ?1,data FROM saved_dreams WHERE slot=?2",params![book,id])?;
             tx.execute(
                 "INSERT INTO inventory_edits SELECT ?1,data FROM saved_inventory_edits WHERE slot=?2",
                 params![book, id],

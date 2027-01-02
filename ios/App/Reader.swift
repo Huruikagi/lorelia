@@ -121,6 +121,7 @@ struct Reader: View {
             Button("表示設定", systemImage: "textformat.size") { book.panel = .display }
             if book.local != nil {
                 Button("本編の分量と語り口", systemImage: "text.alignleft") { book.panel = .narration }
+                Button("構想ターン", systemImage: "moon.stars") { book.panel = .dreaming }
                 Button("直近の生成状況", systemImage: "chart.bar") { book.panel = .diagnostics }
                 #if LORELIA_DEBRIEF
                 Button("開発者設定", systemImage: "wrench.and.screwdriver") { book.panel = .debrief }
@@ -189,7 +190,7 @@ struct GenerationControls: View {
             Text("ChatGPTプラン").foregroundStyle(.secondary)
         }.font(.caption)
         if !book.consent {
-            Toggle("生成時に入力、設定、会話の原文・要約、物語の非公開記録、演技指示、演出リクエストをOpenAIに送ります。本編で追加検索や作中時間の再確認が必要な場合、最大あと1回生成します。利用枠と、設定によっては追加クレジットを消費することに同意します。", isOn: $book.consent)
+            Toggle("生成時に入力、設定、会話の原文・要約、物語の非公開記録、演技指示、演出リクエストをOpenAIに送ります。本編で検索や判定、出来事の確認が必要な場合や、構想ターンの実行時には追加で生成します。利用枠と、設定によっては追加クレジットを消費することに同意します。", isOn: $book.consent)
                 .font(.footnote)
         }
     }
