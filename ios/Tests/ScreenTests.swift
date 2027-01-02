@@ -200,6 +200,14 @@ final class ScreenTests: XCTestCase {
         let expansion = ExpansionSource(world: studio.editor, story: story, mode: .focus(id: focus.id))
         let review = try expansion.preview(StoryFixtures.expansion(studio.editor))
         let screens: [(String, AnyView)] = developerScreens + [
+            ("dice", AnyView(Form {
+                DiceSettings(chance: .constant(.standard), display: .constant(.detail))
+                Section("この場面の記録") {
+                    DiceView(roll: DiceRoll(reason: "巡回中の上官に気づかれるか", dice: "1d100", outcomes: [
+                        DiceOutcome(max: 20, result: "目撃される"), DiceOutcome(max: 40, result: "物音を聞かれる"),
+                        DiceOutcome(max: 100, result: "気づかれない")], value: 32, result: "物音を聞かれる"), display: .detail)
+                }
+            })),
             ("expand-studio", AnyView(ScrollView {
                 VStack(alignment: .leading, spacing: 20) { WorldStudio(book: studio) }.padding(20)
             }.background(Color.paper).readingAppearance())),
@@ -276,7 +284,7 @@ final class ScreenTests: XCTestCase {
             ("history-search", AnyView(JournalView(book: trailBook, local: trailDB, history: HistoryFeed(query: "鐘が三度")))),
             ("record", AnyView(JournalView(book: journalBook, local: journalLocal, path: [.record(journalState.turnCount)]))),
             ("index", AnyView(WikiBrowser(book: book))),
-            ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world)))),
+            ("archive", AnyView(WikiBrowser(book: book, record: SceneRecord(before: before, after: world, roll: nil)))),
             ("time", AnyView(TimelineEditor(timeline: .constant(world.timeline)))),
             ("article", AnyView(NavigationStack { WikiArticle(world: world, page: world.pages[0]) { _ in } }.tint(.pine))),
             ("editor", AnyView(WikiEditor(book: book, page: world.pages[0]) { _ in }))

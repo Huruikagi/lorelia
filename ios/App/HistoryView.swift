@@ -192,6 +192,7 @@ struct SceneReader: View {
     @State var turn: UInt32
     @State private var scene: HistoryScene?
     @State private var archive: SceneRecord?
+    @State private var roll: DiceRoll?
     @State private var cast = SceneCast()
     @State private var failed = false
 
@@ -203,6 +204,7 @@ struct SceneReader: View {
                         Dialogue(text: AttributedString(scene.prompt), cast: cast, player: true)
                     }
                     Dialogue(text: AttributedString(scene.reply), cast: cast)
+                    if let roll { DiceView(roll: roll, display: book.vault.diceDisplay ?? .hidden) }
                     InterludeShelf(book: book, first: turn, through: turn)
                     DisclosureGroup("この場面の要約") {
                         Text(scene.recap).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
@@ -242,7 +244,9 @@ struct SceneReader: View {
             do {
                 let page = try await local.history(book.story ?? story, through: turn)
                 let speakers = try? await local.sceneCast(book.story ?? story, turn: turn)
+                let savedRoll = try? await local.archive(book.story ?? story, turn: turn).roll
                 try Task.checkCancellation()
+                roll = savedRoll
                 cast = speakers ?? SceneCast()
                 scene = page.first
                 failed = scene?.turn != turn

@@ -30,6 +30,8 @@ struct Vault: Codable {
     var welcomed = false
     var actingPreference: String?
     var mismatchPreference: String?
+    var chancePreference: String?
+    var diceDisplay: DiceDisplay?
 
     private static var query: [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "com.huruikagi.lorelia.phase0b",

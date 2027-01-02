@@ -25,7 +25,7 @@ pub(crate) struct SceneInput {
     pub time_target: Option<crate::advance::AdvanceTarget>,
     pub complete_sections: HashSet<(String, String)>,
 }
-const GUIDE: &str = r#"
+pub(crate) const GUIDE: &str = r#"
 本編の続きで、過去の約束や発言を確かめるために資料が不足する場合のみ、本文と記録の代わりに【検索】["人物名","特徴的な語句"]だけを返せます。1回限り。現在の設定集と過去の原文を部分一致で調べます。短い語を3つまで。開幕では検索しません。
 "#;
 pub(crate) const EVIDENCE: &str = r#"

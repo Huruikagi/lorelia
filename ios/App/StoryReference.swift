@@ -35,6 +35,7 @@ struct TranscriptLinks {
     var revision: String?
     var lines: [Int: AttributedString] = [:]
     var casts: [Int: SceneCast] = [:]
+    var rolls: [UInt32: DiceRoll] = [:]
 
     // Keep visible faces in place while the archive and term links reload.
     // Only a successful append or rewrite shares the previous scene prefix.
@@ -42,6 +43,7 @@ struct TranscriptLinks {
         var result = TranscriptLinks(revision: saved.revision)
         let latest = saved.messages.count - 1
         if revision == prior.revision, saved.worldId == prior.worldId {
+            result.rolls = rolls.filter { $0.key < saved.turnCount }
             let shift = 2 * (Int(saved.turnCount) - Int(prior.turnCount))
                 + prior.messages.count - saved.messages.count
             if shift == 0, latest >= 0 {
@@ -112,6 +114,7 @@ extension LocalStory {
             try Task.checkCancellation()
             let turn = UInt32(skipped + i / 2 + 1)
             let frame = try archive(story, turn: turn)
+            result.rolls[turn] = frame.roll
             let world = frame.after
             let cast = SceneCast(world, roster: roster, turn: turn)
             roster = frame.before
@@ -123,7 +126,9 @@ extension LocalStory {
             }
         }
         if skipped == 0, let opening = story.opening {
-            let world = try archive(story, turn: 0).after
+            let frame = try archive(story, turn: 0)
+            result.rolls[0] = frame.roll
+            let world = frame.after
             result.casts[-1] = SceneCast(world, roster: roster, turn: 0)
             if terms { result.lines[-1] = TranscriptLinks.annotate(opening, pages: world.pages, turn: 0) }
         }

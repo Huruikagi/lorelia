@@ -63,6 +63,8 @@ struct Changes {
 pub struct SceneRecord {
     pub before: World,
     pub after: World,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub roll: Option<crate::DiceRoll>,
 }
 
 // Treat a standalone JSON object as metadata even if the model drops the marker.
@@ -81,7 +83,7 @@ fn object_start(text: &str) -> Option<usize> {
 #[uniffi::export]
 pub fn visible_scene(text: String) -> String {
     let mut end = object_start(&text).unwrap_or(text.len());
-    for marker in [MARKER, "【検索】", "【秘密】", "【非公開】"] {
+    for marker in [MARKER, "【検索】", "【ダイス】", "【秘密】", "【非公開】"] {
         if let Some(i) = text.find(marker) {
             end = end.min(i);
         } else {
@@ -202,6 +204,7 @@ impl SceneRecord {
             || object_start(body).is_some()
             || body.starts_with("【確認】")
             || body.contains("【検索】")
+            || body.contains("【ダイス】")
             || body.contains("【秘密】")
             || body.contains("【非公開】")
         {
@@ -254,6 +257,7 @@ impl SceneRecord {
             Self {
                 before: before.clone(),
                 after,
+                roll: None,
             },
             recap,
             crate::people::SceneNotes {

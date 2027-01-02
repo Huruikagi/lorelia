@@ -21,6 +21,7 @@ pub struct PendingTurn {
     operation: Operation,
     pub(crate) base: World,
     pub(crate) prior: Option<u32>,
+    pub(crate) roll: std::sync::Mutex<Option<crate::DiceRoll>>,
 }
 
 #[uniffi::export]
@@ -48,6 +49,7 @@ impl StoryStore {
 impl StorySnapshot {
     fn pending(self, input: memory::SceneInput, operation: Operation) -> Result<Arc<PendingTurn>> {
         Ok(Arc::new(PendingTurn {
+            roll: Default::default(),
             prior: self.opening.as_ref().map(|_| self.turn_count),
             base: self.world.ok_or(StoryError::WrongStage)?,
             revision: self.revision,
@@ -119,8 +121,13 @@ impl StoryStore {
         pending: Arc<PendingTurn>,
         response: String,
     ) -> Result<StorySnapshot> {
-        let (reply, frame, recap, notes) =
+        let (reply, mut frame, recap, notes) =
             SceneRecord::from_response(&pending.base, &response, &pending.input.complete_sections)?;
+        frame.roll = pending
+            .roll
+            .lock()
+            .map_err(|_| StoryError::Storage)?
+            .clone();
         if let Some(target) = &pending.input.time_target {
             notes
                 .agenda
@@ -210,6 +217,7 @@ impl StoryStore {
     pub(crate) fn commit(&self, pending: Arc<PendingTurn>, reply: String) -> Result<StorySnapshot> {
         let recap = reply.chars().take(120).collect();
         let frame = SceneRecord {
+            roll: None,
             before: pending.base.clone(),
             after: pending.base.clone(),
         };

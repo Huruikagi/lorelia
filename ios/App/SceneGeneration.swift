@@ -29,8 +29,7 @@ struct SceneGeneration {
     var review: GenerationReview?
     #endif
 
-    // A search and a time correction share a single follow-up. Neither path
-    // can start a third request. Keep the same pending turn until it commits.
+    // At most search → roll → scene, or one time correction for a direct scene.
     func run(generate: @MainActor (Generation) async throws -> StoryStream) async throws -> Outcome {
         @MainActor func ask(_ request: Generation) async throws -> StoryStream {
             let response = try await generate(request)
@@ -40,40 +39,56 @@ struct SceneGeneration {
             return response
         }
 
+        let chance = book.vault.chance
         let first = direction.apply(to: turn.request())
         let canAsk = direction.mismatch == .ask && first.input.count > 1
-        let response = try await ask(first)
-
-        let followUp: Generation
-        let previous = book.metrics
-        let metricsHeader: String
-        if response.text.trimmed.hasPrefix("【検索】") {
+        var request = turn.chanceRequest(request: first, chance: chance)
+        var response = try await ask(request)
+        var metrics = ""
+        let searched = response.text.trimmed.hasPrefix("【検索】")
+        if searched {
+            metrics += "検索の依頼\n" + book.metrics + "\n\n検索後の応答\n"
             book.generating = true
             book.stage = "過去の場面と設定を検索中"
             let found = try await search(response.text)
             book.stage = "記録を確かめて続きを生成中"
-            followUp = direction.apply(to: found)
-            metricsHeader = "検索の依頼\n" + previous + "\n\n検索後の応答\n"
-        } else {
-            do {
-                return try await resolve(response, canAsk: canAsk)
-            } catch StoryError.TimelineMismatch {
-                book.pending = ""
-                book.generating = true
-                book.stage = "作中の時間を確認して再生成中"
-                var retry = first
-                retry.instructions += "\n作中日時と記録が合わなかったため、検索せず最初から描き直します。予約を時刻順に見直し、末尾atまでの全件だけをhappenedに入れ、別行動の関係者も更新します。応答が必要ならそこで止め、未公開の内容を伏せます。"
-                followUp = retry
-                metricsHeader = "初回の応答\n" + previous + "\n\n時間を確認した応答\n"
-                #if LORELIA_DEBRIEF
-                review?.retry()
-                #endif
-            }
+            request = turn.chanceRequest(request: direction.apply(to: found), chance: chance)
+            response = try await ask(request)
         }
-
-        let final = try await ask(followUp)
-        book.metrics = metricsHeader + book.metrics
-        return try await resolve(final, canAsk: canAsk)
+        let rolled = response.text.trimmed.hasPrefix("【ダイス】")
+        if rolled {
+            try Task.checkCancellation()
+            do {
+                guard chance != .off, response.completed else { throw StoryError.InvalidRecord }
+                request = try turn.rollDice(request: request, response: response.text)
+            } catch {
+                #if LORELIA_DEBRIEF
+                review?.check(.invalidDice)
+                #endif
+                throw Failure("ダイスの判定条件を確認できませんでした。場面は変更していません。")
+            }
+            metrics += "ダイスの依頼\n" + book.metrics + "\n\n判定後の応答\n"
+            book.generating = true
+            book.stage = "判定結果から続きを生成中"
+            response = try await ask(request)
+        }
+        let initial = book.metrics
+        book.metrics = metrics + initial
+        do {
+            return try await resolve(response, canAsk: canAsk)
+        } catch StoryError.TimelineMismatch where !searched && !rolled {
+            book.pending = ""
+            book.generating = true
+            book.stage = "作中の時間を確認して再生成中"
+            var retry = first
+            retry.instructions += "\n作中日時と記録が合わなかったため、検索せず最初から描き直します。予約を時刻順に見直し、末尾atまでの全件だけをhappenedに入れ、別行動の関係者も更新します。応答が必要ならそこで止め、未公開の内容を伏せます。"
+            #if LORELIA_DEBRIEF
+            review?.retry()
+            #endif
+            let final = try await ask(retry)
+            book.metrics = "初回の応答\n" + initial + "\n\n時間を確認した応答\n" + book.metrics
+            return try await resolve(final, canAsk: canAsk)
+        }
     }
 
     private func search(_ text: String) async throws -> Generation {

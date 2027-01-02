@@ -163,6 +163,9 @@ struct WikiBrowser: View {
                 }
             }
             if let record, !before && search.isEmpty {
+                if let roll = record.roll {
+                    Section("ダイス判定") { DiceView(roll: roll, display: .detail) }
+                }
                 RecordChanges(record: record) { path.append(.article($0)) }
             }
             Section {

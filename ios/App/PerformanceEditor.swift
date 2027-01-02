@@ -106,6 +106,7 @@ struct RewriteEditor: View {
                 }.disabled(!book.canGenerate || book.rewriteDirection.count > 500)
             } footer: {
                 Text("成功すると直前の応答と自動更新した設定が置き換わります。ターンは進みません。次の下書きはそのまま残ります。")
+                Text("前の判定は引き継ぎません。必要な場合は新たにダイスを振ります。")
             }
         }
         .scrollContentBackground(.hidden).background(Color.paper)

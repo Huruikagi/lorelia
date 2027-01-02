@@ -1,0 +1,79 @@
+import SwiftUI
+
+enum DiceDisplay: String, Codable {
+    case hidden, result, detail
+}
+
+extension Vault {
+    var chance: Chance {
+        switch chancePreference {
+        case "off": .off
+        case "rare": .rare
+        case "bold": .bold
+        default: .standard
+        }
+    }
+}
+
+struct DiceSettings: View {
+    @Binding var chance: Chance
+    @Binding var display: DiceDisplay
+
+    private var hint: String {
+        switch chance {
+        case .off: "ダイスを使いません。"
+        case .rare: "重要な分岐だけで判定します。"
+        case .standard: "不確実な行動や日常の出来事を判定します。"
+        case .bold: "予想外の出会いや出来事も積極的に判定します。"
+        }
+    }
+
+    var body: some View {
+        Section {
+            Picker("偶然性", selection: $chance) {
+                Text("なし").tag(Chance.off)
+                Text("控えめ").tag(Chance.rare)
+                Text("標準").tag(Chance.standard)
+                Text("大胆").tag(Chance.bold)
+            }
+            Picker("ダイスの表示", selection: $display) {
+                Text("非表示").tag(DiceDisplay.hidden)
+                Text("判定結果のみ").tag(DiceDisplay.result)
+                Text("条件と出目も表示").tag(DiceDisplay.detail)
+            }
+        } header: { Text("ダイス判定") }
+          footer: {
+            Text(hint + " 判定は1場面に1回まで。判定すると生成が1回増え、待ち時間と利用枠を使います。検索と合わせて追加は最大2回です。非表示でも「この場面の記録」で確認できます。")
+          }
+    }
+}
+
+struct DiceView: View {
+    let roll: DiceRoll
+    let display: DiceDisplay
+    var body: some View {
+        if display != .hidden {
+            VStack(alignment: .leading, spacing: 8) {
+                Label { Text(roll.result) } icon: { Image(systemName: "die.face.5").foregroundStyle(Color.pine) }
+                    .font(.subheadline.weight(.medium))
+                if display == .detail {
+                    Text(roll.reason).font(.callout)
+                    Text("\(roll.dice)　出目 \(roll.value)").monospacedDigit().foregroundStyle(Color.pine)
+                    Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
+                        ForEach(roll.outcomes.indices, id: \.self) { index in
+                            let item = roll.outcomes[index]
+                            let low = index == 0 ? 1 : roll.outcomes[index - 1].max + 1
+                            let selected = (low...item.max).contains(roll.value)
+                            GridRow {
+                                Text(low == item.max ? "\(low)" : "\(low)〜\(item.max)").monospacedDigit().fixedSize()
+                                Text(item.result)
+                                if selected { Image(systemName: "checkmark").accessibilityLabel("採用") }
+                            }.foregroundStyle(selected ? Color.pine : Color.secondary)
+                        }
+                    }
+                }
+            }.font(.footnote).frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).background(Color.pine.opacity(0.07), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+}

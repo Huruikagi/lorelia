@@ -57,6 +57,8 @@ private struct PerformanceSettings: View {
     @ObservedObject var book: Book
     @State private var acting: Acting = .natural
     @State private var conflict: Mismatch = .describe
+    @State private var chance: Chance = .standard
+    @State private var display: DiceDisplay = .hidden
     @State private var failed = false
 
     var body: some View {
@@ -77,14 +79,27 @@ private struct PerformanceSettings: View {
                 }.pickerStyle(.inline).labelsHidden()
             } header: { Text("行動が設定と食い違ったら？") }
               footer: { Text("この端末のすべての世界で、次の生成から適用されます。") }
+            DiceSettings(chance: $chance, display: $display)
             if failed { Text("設定を保存できませんでした。").foregroundStyle(Color.warningText) }
         }
         .navigationTitle("演技の設定")
-        .onAppear { acting = book.acting; conflict = book.mismatch }
+        .onAppear {
+            acting = book.acting
+            conflict = book.mismatch
+            chance = book.vault.chance
+            display = book.vault.diceDisplay ?? .hidden
+        }
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button("保存") {
                     var updated = book.vault
+                    updated.chancePreference = switch chance {
+                    case .off: "off"
+                    case .rare: "rare"
+                    case .standard: "standard"
+                    case .bold: "bold"
+                    }
+                    updated.diceDisplay = display
                     updated.actingPreference = acting == .natural ? "natural" : acting == .gestures ? "gestures" : "player"
                     updated.mismatchPreference = conflict == .describe ? "describe" : conflict == .ask ? "ask" : "adjust"
                     do {

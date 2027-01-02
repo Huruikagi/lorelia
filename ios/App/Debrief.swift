@@ -42,7 +42,8 @@ struct Finding: Codable, Equatable {
         "target": ["search":"検索", "format":"返答形式", "wiki":"設定更新", "knowledge":"人物の認識",
                    "schedule":"予約", "clock":"作中日時", "record":"記録", "acting":"演技",
                    "memory":"記憶", "secrets":"秘密", "interlude":"幕間", "rules":"ルール",
-                   "world":"世界の構成", "revision":"修正範囲", "expansion":"新規・追記先", "suggestions":"行動候補"],
+                   "world":"世界の構成", "revision":"修正範囲", "expansion":"新規・追記先", "suggestions":"行動候補",
+                   "dice":"ダイス判定"],
         "severity": ["low":"軽微", "medium":"中程度", "high":"重大"],
         "observation": ["conflict":"指示が競合する", "ambiguous":"適用条件が曖昧", "missing":"必要な資料が足りない",
                         "duplicate":"同じ資料が重複する", "noise":"無関係な資料が多い", "stale":"古い情報が混在する",
@@ -104,6 +105,7 @@ enum DebriefStatus: String, Codable {
 }
 
 enum GenerationCheck: String, Codable {
+    case invalidDice
     case saved, clarification, invalidSearch, invalidRecord, timelineMismatch, invalidWorld, empty
     case preview, suggested, invalidRevision, invalidPage, invalidExpansion, invalidSuggestions, invalidInterlude
 

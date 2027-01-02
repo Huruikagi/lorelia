@@ -16,7 +16,8 @@ struct StoryPage: View {
     @AppStorage(DisplayKey.terms) private var terms = true
     private var links: TranscriptLinks { book.transcript }
     @AppStorage(DisplayKey.portraits) private var portraits = true
-    private var linkRevision: String { story.revision + (terms ? "-terms" : "") + (portraits ? "-faces" : "") }
+    private var diceDisplay: DiceDisplay { book.vault.diceDisplay ?? .hidden }
+    private var linkRevision: String { story.revision + (terms ? "-terms" : "") + (portraits ? "-faces" : "") + diceDisplay.rawValue }
 
     private func line(_ index: Int, _ text: String, player: Bool = false) -> some View {
         let current = links.revision == story.revision
@@ -59,6 +60,9 @@ struct StoryPage: View {
     }
 
     @ViewBuilder private func sceneActions(_ turn: Int) -> some View {
+        if links.revision == story.revision, let roll = links.rolls[UInt32(turn)] {
+            DiceView(roll: roll, display: diceDisplay)
+        }
         Group {
             if turn == Int(story.turnCount) {
                 ViewThatFits(in: .horizontal) {
@@ -94,7 +98,7 @@ struct StoryPage: View {
             readingRevision = story.revision
         }
         .task(id: linkRevision) {
-            guard terms || portraits, let local = book.local else { book.transcript = TranscriptLinks(); return }
+            guard terms || portraits || diceDisplay != .hidden, let local = book.local else { book.transcript = TranscriptLinks(); return }
             if let result = try? await local.termLinks(story, terms: terms), !Task.isCancelled,
                book.story?.revision == story.revision {
                 book.transcript = result

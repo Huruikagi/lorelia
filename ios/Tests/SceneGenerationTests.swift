@@ -3,6 +3,7 @@ import XCTest
 
 final class SceneGenerationTests: XCTestCase {
     private let lookup = #"【検索】["鐘"]"#
+    private let dice = #"【ダイス】{"reason":"足音の大きさ","dice":"1d6","outcomes":[{"max":2,"result":"微か"},{"max":6,"result":"大きい"}]}"#
     private let missed = """
     日が暮れた。
     【記録】
@@ -60,6 +61,59 @@ final class SceneGenerationTests: XCTestCase {
             XCTAssertEqual(scene.review?.row.checks, [.timelineMismatch, .saved])
             XCTAssertEqual(scene.review?.row.retried, true)
             #endif
+        }
+    }
+
+    @MainActor func testSearchThenDiceCommitsOneLocalResult() async throws {
+        try await scenario { scene, state in
+            var requests: [Generation] = []
+            var replies = [lookup, dice, arrival]
+            let outcome = try await scene.run { request in
+                requests.append(request)
+                let text = try XCTUnwrap(replies.first)
+                replies.removeFirst()
+                return StoryStream(text: text, completed: true)
+            }
+            guard case .saved(let saved) = outcome else { return XCTFail() }
+            XCTAssertEqual(requests.count, 3)
+            let final = try XCTUnwrap(requests.last)
+            XCTAssertTrue(final.input[0].content.contains("追加検索"))
+            XCTAssertFalse(final.instructions.contains("【ダイス】"))
+            let record = try await scene.local.archive(saved, turn: state.turnCount + 1)
+            let roll = try XCTUnwrap(record.roll)
+            XCTAssertTrue((1...6).contains(roll.value))
+            XCTAssertTrue(final.input.last?.content.contains(roll.result) == true)
+            XCTAssertFalse(saved.messages.last!.content.contains("【ダイス】"))
+            let links = try await scene.local.termLinks(saved, terms: false)
+            XCTAssertEqual(links.rolls[saved.turnCount], roll)
+            #if LORELIA_DEBRIEF
+            XCTAssertEqual(scene.review?.row.storyUsage.count, 3)
+            #endif
+        }
+    }
+
+    @MainActor func testNoExtraRequestsWhenOffAndNoOrphanedRolls() async throws {
+        for mode in ["off", "clarify", "again", "cancel", "network"] {
+            try await scenario { scene, state in
+                if mode == "off" { scene.book.vault.chancePreference = "off" }
+                var count = 0
+                do {
+                    let outcome = try await scene.run { request in
+                        count += 1
+                        if mode == "off" { XCTAssertFalse(request.instructions.contains("【ダイス】")) }
+                        if count == 2 && mode == "cancel" { throw CancellationError() }
+                        if count == 2 && mode == "network" { throw URLError(.timedOut) }
+                        return StoryStream(text: count == 2 && mode == "clarify" ? "【確認】待ちますか？" : dice, completed: true)
+                    }
+                    guard case .clarification = outcome, mode == "clarify" else { return XCTFail() }
+                } catch is Failure where mode == "off" {
+                } catch StoryError.InvalidRecord where mode == "again" {
+                } catch is CancellationError where mode == "cancel" {
+                } catch is URLError where mode == "network" {}
+                XCTAssertEqual(count, mode == "off" ? 1 : 2)
+                let current = try await scene.local.load()
+                XCTAssertEqual(current, state)
+            }
         }
     }
 

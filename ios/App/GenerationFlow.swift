@@ -41,7 +41,7 @@ extension Book {
         if buildingWorld {
             stage = "設定を確認中"
             reportWorld(stage, units: 930, pages: pageCount)
-        } else if !response.text.trimmed.hasPrefix("【検索】") {
+        } else if !response.text.trimmed.hasPrefix("【検索】") && !response.text.trimmed.hasPrefix("【ダイス】") {
             lifetime?.report("応答を確認中", step: 660)
         }
         generating = false
