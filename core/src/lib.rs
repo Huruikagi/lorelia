@@ -4,6 +4,7 @@ use serde::{Deserialize, Serialize};
 uniffi::setup_scaffolding!();
 mod advance;
 mod agenda;
+mod attributes;
 mod avatar;
 mod branch;
 mod calendar;
@@ -22,6 +23,7 @@ mod timeline;
 mod wiki;
 mod world;
 pub use advance::*;
+pub use attributes::{AttributeValue, PublicAttribute};
 pub use avatar::*;
 pub use calendar::*;
 pub use dice::*;
@@ -58,6 +60,8 @@ pub enum StoryError {
     InvalidSuggestions,
     #[error("Incomplete or invalid scene record")]
     InvalidRecord,
+    #[error("Invalid attribute change")]
+    InvalidAttribute,
     #[error("Inconsistent story time or activity")]
     TimelineMismatch,
 }

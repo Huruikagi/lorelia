@@ -45,6 +45,7 @@ private struct PageDraft: Identifiable {
 
 struct WikiBrowser: View {
     @ObservedObject var book: Book
+    var attributes = AttributeSource()
     var record: SceneRecord? = nil
     var recordTurn: UInt32? = nil
     private var memories: SharedHistory? {
@@ -75,6 +76,7 @@ struct WikiBrowser: View {
     var body: some View {
         NavigationStack(path: $path) {
             index
+                .task(id: memories?.attributeKey) { await attributes.load(memories) }
                 .navigationTitle(editable ? "設定集" : "この場面の記録")
                 .searchable(text: $search, prompt: "ページ名・種類・本文を検索")
                 .toolbar {
@@ -145,6 +147,8 @@ struct WikiBrowser: View {
     }
 
     private var index: some View {
+        let values = attributes.rows(memories)
+        let global = values.filter { $0.pageId == nil && (editable || before || !$0.changed) }
         let groups = Dictionary(grouping: matches, by: \.category)
         let categories = groups.keys.sorted { a, b in
             if a == "人物" || b == "人物" { return a == "人物" && b != "人物" }
@@ -162,11 +166,21 @@ struct WikiBrowser: View {
                     TimelineSummary(timeline: world.timeline)
                 }
             }
+            if attributes.hasError(memories) {
+                Text("数値・状態を読み込めませんでした。").foregroundStyle(Color.warningText)
+            }
+            if !global.isEmpty && search.isEmpty {
+                Section("世界全体") {
+                    ForEach(global, id: \.id) { item in
+                        AttributeRow(item: item)
+                    }
+                }
+            }
             if let record, !before && search.isEmpty {
                 if let roll = record.roll {
                     Section("ダイス判定") { DiceView(roll: roll, display: .detail) }
                 }
-                RecordChanges(record: record) { path.append(.article($0)) }
+                RecordChanges(record: record, attributes: values.filter(\.changed)) { path.append(.article($0)) }
             }
             Section {
                 Text(world.title).font(.title2.bold())
@@ -240,6 +254,7 @@ struct WikiBrowser: View {
 }
 
 struct WikiArticle: View {
+    var attributes = AttributeSource()
     let world: World
     let page: WikiPage
     var memories: SharedHistory? = nil
@@ -265,6 +280,10 @@ struct WikiArticle: View {
                         if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92, photo: page.photo) }
                         Text(page.title).font(.largeTitle.bold())
                     }
+                    if attributes.hasError(memories) {
+                        Text("数値・状態を読み込めませんでした。").foregroundStyle(Color.warningText)
+                    }
+                    PageAttributes(rows: attributes.rows(memories).filter { $0.pageId == page.id })
                     if page.category == "人物" {
                         NavigationLink(value: WikiRoute.map(page.id)) {
                             Label("この人の相関図", systemImage: "point.3.connected.trianglepath.dotted")
@@ -311,6 +330,7 @@ struct WikiArticle: View {
             }
         }
         .background(Color.paper)
+        .task(id: memories?.attributeKey) { await attributes.load(memories) }
         .navigationTitle("設定集").navigationBarTitleDisplayMode(.inline)
         .environment(\.openURL, OpenURLAction { url in
             guard url.scheme == "lorelia", let target = world.page(url.lastPathComponent) else { return .discarded }

@@ -16,6 +16,7 @@ pub(crate) const GUIDE: &str = r#"
 
 #[derive(Default)]
 pub(crate) struct SceneNotes {
+    pub attributes: Vec<crate::attributes::Operation>,
     pub agenda: crate::agenda::Patch,
     pub secrets: crate::secrets::SecretPatch,
     pub knowledge: Value,
@@ -95,6 +96,15 @@ impl SceneNotes {
             .agenda
             .save(db, book, scene, world, public, &mut secrets)?;
         private.extend(secrets.save(db, book, scene, turn, public)?);
+        crate::attributes::save(
+            db,
+            book,
+            scene,
+            world,
+            self.attributes,
+            public,
+            &mut private,
+        )?;
         let supported = |id: &str, evidence: &str| {
             valid(evidence, 160)
                 && public[0].contains(evidence)

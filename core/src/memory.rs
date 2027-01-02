@@ -145,6 +145,11 @@ impl StoryStore {
         // Suggestions use compose with an opening but no prompt. They must
         // never receive private facts or narrator-only instructions.
         let narrating = prompt.is_some() || state.opening.is_none();
+        if state.opening.is_some() {
+            context.push_str(&self.current(&state.revision, |db, book| {
+                crate::attributes::context(db, book, state.turn_count, base, narrating)
+            })?);
+        }
         if let Some(prompt) = prompt {
             let mut related = format!("{prompt}\n{}", base.timeline.summary);
             for line in state.messages.iter().rev().take(2) {
@@ -184,6 +189,7 @@ impl StoryStore {
         }
         let mut request = world::scene(context);
         if narrating {
+            request.instructions.push_str(crate::attributes::GUIDE);
             request.instructions.push_str(crate::secrets::GUIDE);
             request.instructions.push_str(crate::people::GUIDE);
             request.instructions.push_str(crate::agenda::GUIDE);

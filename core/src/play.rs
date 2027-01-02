@@ -186,8 +186,12 @@ impl StoryStore {
                 params![book, prompt, reply, recap],
             )?;
             let scene = tx.last_insert_rowid();
+            let mut exposed = std::borrow::Cow::Borrowed(world.as_str());
             if let Some(roll) = &frame.roll {
                 roll.save_table(tx, scene)?;
+                exposed
+                    .to_mut()
+                    .push_str(&serde_json::to_string(roll).map_err(|_| StoryError::Storage)?);
             }
             notes.save(
                 tx,
@@ -195,7 +199,7 @@ impl StoryStore {
                 scene,
                 ordinal,
                 &frame.after,
-                [&reply, &recap, &world],
+                [&reply, &recap, &exposed],
             )?;
             tx.execute("INSERT INTO frames VALUES(?1,?2)", params![scene, data])?;
             crate::StoryJournal::capture(tx, book, scene)?;

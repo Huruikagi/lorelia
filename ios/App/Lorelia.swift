@@ -262,6 +262,7 @@ final class Book: ObservableObject {
                     switch storage {
                     case .TimelineMismatch: self.error = "作中の時間と出来事が一致しなかったため、保存していません。もう一度生成してください。"
                     case .InvalidRecord: self.error = "場面の記録を読み取れませんでした。本文と設定は保存していません。もう一度生成してください。"
+                    case .InvalidAttribute: self.error = "数値や状態の変更を確認できなかったため、場面を保存しませんでした。もう一度生成してください。"
                     case .InvalidSuggestions: self.error = "候補を読み取れませんでした。下書きはそのままです。"
                     case .WrongStage: self.error = "この操作は今の場面では使えません。"
                     case .InvalidWorld: self.error = "設定を読み取れません。題名、舞台、あなたの役、最初の状況と各ページの入力を確認してください。"

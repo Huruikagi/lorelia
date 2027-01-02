@@ -143,6 +143,11 @@ actor LocalStory {
         try database().recordAt(revision: state.revision, turn: turn)
     }
 
+    func attributes(_ state: StorySnapshot, through: UInt32) throws -> [PublicAttribute] {
+        try Task.checkCancellation()
+        return try database().publicAttributes(revision: state.revision, through: through)
+    }
+
     func photo(_ id: String) throws -> Data? {
         try Task.checkCancellation()
         return try database().portraitImage(id: id)

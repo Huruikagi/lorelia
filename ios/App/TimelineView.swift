@@ -150,12 +150,25 @@ extension SceneRecord {
 
 struct RecordChanges: View {
     let record: SceneRecord
+    let attributes: [PublicAttribute]
     let visit: (String) -> Void
 
     var body: some View {
         Section("この場面で更新") {
-            if record.changedPages.isEmpty && record.newRules.isEmpty {
+            if record.changedPages.isEmpty && record.newRules.isEmpty && attributes.isEmpty {
                 Text("日時と状況のみ").foregroundStyle(.secondary)
+            }
+            ForEach(attributes, id: \.id) { item in
+                if let id = item.pageId, let page = record.after.page(id) {
+                    Button { visit(id) } label: {
+                        HStack {
+                            AttributeRow(item: item, owner: page.title, showChange: true)
+                            Image(systemName: "chevron.right").font(.caption)
+                        }
+                    }.buttonStyle(.plain)
+                } else if item.pageId == nil {
+                    AttributeRow(item: item, owner: "世界全体", showChange: true)
+                }
             }
             ForEach(record.changedPages, id: \.id) { page in
                 let old = record.before.page(page.id)

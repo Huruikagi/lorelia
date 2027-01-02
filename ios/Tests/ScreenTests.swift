@@ -199,7 +199,19 @@ final class ScreenTests: XCTestCase {
         let focus = studio.editor.pages[1]
         let expansion = ExpansionSource(world: studio.editor, story: story, mode: .focus(id: focus.id))
         let review = try expansion.preview(StoryFixtures.expansion(studio.editor))
+        let attrLocal = LocalStory(subject: "attr-preview", root: root)
+        let attrState = try await StoryFixtures.attributes(attrLocal)
+        let attrBook = Book(defaults: defaults)
+        attrBook.local = attrLocal
+        attrBook.display(attrState)
+        let attrWorld = try XCTUnwrap(attrState.world)
+        let attrRecord = try await attrLocal.archive(attrState, turn: 1)
+        let attrHistory = SharedHistory(local: attrLocal, story: attrState, book: attrBook)
         let screens: [(String, AnyView)] = developerScreens + [
+            ("attributes", AnyView(NavigationStack {
+                WikiArticle(world: attrWorld, page: attrWorld.pages[0], memories: attrHistory) { _ in }
+            }.readingAppearance())),
+            ("attributes-record", AnyView(WikiBrowser(book: attrBook, record: attrRecord, recordTurn: 1))),
             ("dice", AnyView(Form {
                 DiceSettings(chance: .constant(.standard), display: .constant(.detail))
                 Section("この場面の記録") {
@@ -373,7 +385,8 @@ final class ScreenTests: XCTestCase {
                      "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"]
         let faces = ["standard", "default", "alignment-dark", "journal", "journal-pins", "mobs", "mob-roster",
                      "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"]
-        if name.hasPrefix("branch") || name.hasPrefix("interlude") || name.hasPrefix("calendar") || pages.contains(name) {
+        if name.hasPrefix("branch") || name.hasPrefix("interlude") || name.hasPrefix("calendar")
+            || name.hasPrefix("attributes") || pages.contains(name) {
             try await Task.sleep(for: .milliseconds(400))
         }
         if name.hasPrefix("relations") || name.hasPrefix("expand") || name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")
