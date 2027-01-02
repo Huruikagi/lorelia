@@ -53,7 +53,7 @@ struct WikiBrowser: View {
     }
     @State private var before = false
     @Environment(\.dismiss) private var dismiss
-    @State private var path = [String]()
+    @State private var path = [WikiRoute]()
     @State private var edit: PageDraft?
     @State private var focus: PageDraft?
     @State private var remove: WikiPage?
@@ -83,28 +83,26 @@ struct WikiBrowser: View {
                         ToolbarItem(placement: .primaryAction) { newPage }
                     }
                 }
-                .navigationDestination(for: String.self) { id in
-                    if let page = world.page(id) {
-                        WikiArticle(world: world, page: page, memories: memories,
-                                    deepen: editable ? { focus = PageDraft(page: page) } : nil) { path.append($0) }
-                            .toolbar {
-                                if editable {
-                                    ToolbarItemGroup(placement: .primaryAction) {
-                                        Button("編集") { edit = PageDraft(page: page) }
-                                        Menu {
-                                            if page.category == "人物" && book.screen != .settings && page.id != world.player {
-                                                Button("この役を演じる", systemImage: "person.crop.circle") {
-                                                    book.editor.player = page.id
-                                                }
+                .wikiDestinations(world: world, memories: memories, path: $path) { page in
+                    WikiArticle(world: world, page: page, memories: memories,
+                                deepen: editable ? { focus = PageDraft(page: page) } : nil) { path.append(.article($0)) }
+                        .toolbar {
+                            if editable {
+                                ToolbarItemGroup(placement: .primaryAction) {
+                                    Button("編集") { edit = PageDraft(page: page) }
+                                    Menu {
+                                        if page.category == "人物" && book.screen != .settings && page.id != world.player {
+                                            Button("この役を演じる", systemImage: "person.crop.circle") {
+                                                book.editor.player = page.id
                                             }
-                                            Button("ページを削除", systemImage: "trash", role: .destructive) {
-                                                remove = page
-                                            }.disabled(page.id == world.player)
-                                        } label: { Image(systemName: "ellipsis.circle") }
-                                    }
+                                        }
+                                        Button("ページを削除", systemImage: "trash", role: .destructive) {
+                                            remove = page
+                                        }.disabled(page.id == world.player)
+                                    } label: { Image(systemName: "ellipsis.circle") }
                                 }
                             }
-                    }
+                        }
                 }
         }
         .safeAreaInset(edge: .bottom) {
@@ -131,14 +129,14 @@ struct WikiBrowser: View {
             WikiEditor(book: book, page: draft.page) { page in
                 let isNew = world.page(page.id) == nil
                 book.editor.replacePage(page)
-                if isNew { path.append(page.id) }
+                if isNew { path.append(.article(page.id)) }
             }
         }
         .confirmationDialog("「\(remove?.title ?? "")」を削除しますか？ 本文中のリンクは参照先のない状態で残ります。",
                             isPresented: Binding(get: { remove != nil }, set: { if !$0 { remove = nil } }),
                             titleVisibility: .visible, presenting: remove) { page in
             Button("削除", role: .destructive) {
-                path.removeAll { $0 == page.id }
+                path.removeAll { $0 == .article(page.id) || $0 == .map(page.id) }
                 book.editor.pages.removeAll { $0.id == page.id }
             }
         }
@@ -165,11 +163,16 @@ struct WikiBrowser: View {
                 }
             }
             if let record, !before && search.isEmpty {
-                RecordChanges(record: record) { path.append($0) }
+                RecordChanges(record: record) { path.append(.article($0)) }
             }
             Section {
                 Text(world.title).font(.title2.bold())
                 Label("あなたの役　" + world.role, systemImage: "person.fill").foregroundStyle(Color.pine)
+                if let person = world.people.first(where: { $0.id == world.player }) ?? world.people.first {
+                    NavigationLink(value: WikiRoute.map(person.id)) {
+                        Label("人物相関図", systemImage: "point.3.connected.trianglepath.dotted")
+                    }
+                }
                 if editable {
                     NavigationLink {
                         MobRoster(book: book)
@@ -191,7 +194,7 @@ struct WikiBrowser: View {
             ForEach(categories, id: \.self) { category in
                 Section {
                     ForEach(groups[category] ?? [], id: \.id) { page in
-                        NavigationLink(value: page.id) {
+                        NavigationLink(value: WikiRoute.article(page.id)) {
                             if page.category == "人物" { Portrait(parts: page.portraitParts, size: 48, photo: page.photo) }
                             VStack(alignment: .leading, spacing: 6) {
                                 HStack {
@@ -258,6 +261,11 @@ struct WikiArticle: View {
                     HStack(spacing: 16) {
                         if page.category == "人物" { Portrait(parts: page.portraitParts, size: 92, photo: page.photo) }
                         Text(page.title).font(.largeTitle.bold())
+                    }
+                    if page.category == "人物" {
+                        NavigationLink(value: WikiRoute.map(page.id)) {
+                            Label("この人の相関図", systemImage: "point.3.connected.trianglepath.dotted")
+                        }.font(.subheadline.bold()).buttonStyle(.bordered)
                     }
                     if let deepen {
                         Button("このページを深掘りする", systemImage: "sparkles", action: deepen)

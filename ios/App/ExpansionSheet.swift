@@ -7,7 +7,7 @@ struct ExpansionSheet: View {
     @State private var target: WikiPage?
     @State private var review: ExpansionReview?
     @State private var choosing = false
-    @State private var path = [String]()
+    @State private var path = [WikiRoute]()
     private let direct: Bool
 
     init(book: Book, target: WikiPage? = nil, review: ExpansionReview? = nil) {
@@ -43,7 +43,7 @@ struct ExpansionSheet: View {
                             .environment(\.openURL, OpenURLAction { url in
                                 guard url.scheme == "lorelia", url.host == "page",
                                       let page = review.proposal.world.page(url.lastPathComponent) else { return .discarded }
-                                path.append(page.id)
+                                path.append(.article(page.id))
                                 return .handled
                             })
                     } else {
@@ -55,9 +55,9 @@ struct ExpansionSheet: View {
             .background(Color.paper)
             .navigationTitle(review != nil ? "追加案の確認" : direct ? "このページを深掘り" : "もっと世界を広げる")
             .navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: String.self) { id in
-                if let world = review?.proposal.world, let page = world.page(id) {
-                    WikiArticle(world: world, page: page) { path.append($0) }
+            .wikiDestinations(world: review?.proposal.world ?? .blank, memories: nil, path: $path) { page in
+                if let world = review?.proposal.world {
+                    WikiArticle(world: world, page: page) { path.append(.article($0)) }
                 }
             }
             .toolbar {
@@ -230,7 +230,7 @@ private struct ExpansionPreview: View {
         VStack(alignment: .leading, spacing: 12) {
             Label("新規ページ", systemImage: "plus.square.on.square").font(.headline).foregroundStyle(Color.pine)
             ForEach(review.newPages, id: \.id) { page in
-                NavigationLink(value: page.id) {
+                NavigationLink(value: WikiRoute.article(page.id)) {
                     HStack {
                         PageChoice(page: page)
                         Spacer()
@@ -247,7 +247,7 @@ private struct ExpansionPreview: View {
                     if let page = review.source.world.page(addition.id),
                        let section = review.proposal.world.page(addition.id)?.sections.first(where: { $0.heading.trimmed == addition.heading }) {
                         VStack(alignment: .leading, spacing: 10) {
-                            NavigationLink(value: page.id) {
+                            NavigationLink(value: WikiRoute.article(page.id)) {
                                 HStack {
                                     Text(page.title).font(.headline)
                                     Text(page.category).font(.caption).foregroundStyle(.secondary)

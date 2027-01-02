@@ -175,18 +175,16 @@ struct SceneArticle: Identifiable {
 struct ArticleSheet: View {
     let item: SceneArticle
     let memories: SharedHistory?
-    @State private var path = [String]()
+    @State private var path = [WikiRoute]()
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         NavigationStack(path: $path) {
-            WikiArticle(world: item.world, page: item.page, memories: memories) { path.append($0) }
+            WikiArticle(world: item.world, page: item.page, memories: memories) { path.append(.article($0)) }
                 .navigationTitle(turnLabel(item.turn))
                 .toolbar { ToolbarItem(placement: .cancellationAction) { Button("閉じる") { dismiss() } } }
-                .navigationDestination(for: String.self) { id in
-                    if let page = item.world.page(id) {
-                        WikiArticle(world: item.world, page: page, memories: memories) { path.append($0) }
-                    }
+                .wikiDestinations(world: item.world, memories: memories, path: $path) { page in
+                    WikiArticle(world: item.world, page: page, memories: memories) { path.append(.article($0)) }
                 }
         }.presentationDetents([.medium, .large]).readingAppearance()
     }

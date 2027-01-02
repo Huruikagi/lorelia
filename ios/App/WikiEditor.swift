@@ -15,6 +15,7 @@ struct WikiEditor: View {
     @State private var shortName: String
     @State private var avatar: [UInt32]
     @State private var editingAvatar = false
+    @State private var addingRelation = false
     @State private var importingPhoto = false
     @State private var photo: String?
     @State private var cropData: Data?
@@ -74,6 +75,17 @@ struct WikiEditor: View {
             }
             .confirmationDialog("このページの編集を破棄しますか？", isPresented: $discard, titleVisibility: .visible) {
                 Button("破棄する", role: .destructive) { dismiss() }
+            }
+        }
+        .sheet(isPresented: $addingRelation) {
+            RelationEditor(people: book.editor.people, source: page) { target, arrow, label in
+                if let i = fields.firstIndex(where: { $0.value.heading == "人間関係" }) {
+                    fields[i].value.addRelation(to: target, arrow: arrow, label: label)
+                } else {
+                    var section = WikiSection(heading: "人間関係", body: "", links: [])
+                    section.addRelation(to: target, arrow: arrow, label: label)
+                    fields.append(SectionDraft(value: section))
+                }
             }
         }
         .sheet(isPresented: $editingAvatar) {
@@ -157,6 +169,11 @@ struct WikiEditor: View {
                 }
             }
             Section {
+                if page.category == "人物" && book.editor.people.contains(where: { $0.id != page.id }) {
+                    Button("相関図に関係を追加", systemImage: "person.2.badge.plus") {
+                        addingRelation = true
+                    }.disabled(fields.count >= 64 && !fields.contains { $0.value.heading == "人間関係" })
+                }
                 Button("見出しを追加", systemImage: "plus") {
                     fields.append(SectionDraft(value: WikiSection(heading: "", body: "", links: [])))
                 }.disabled(fields.count >= 64)

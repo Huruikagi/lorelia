@@ -110,6 +110,28 @@ final class ScreenTests: XCTestCase {
         let milestones = try await walk.load(player: walkWorld.player, person: friend.id)
         let profile = NavigationStack { WikiArticle(world: walkWorld, page: friend, memories: walk) { _ in } }.readingAppearance()
         let historyList = SharedHistoryList(history: walk, person: friend, clock: walkWorld.timeline, moments: milestones)
+        var castWorld = walkWorld
+        castWorld.pages[0].avatar = avatarPresets()[4]
+        var captain = friend
+        captain.id = "captain"
+        captain.title = "エドガー隊長"
+        captain.avatar = avatarPresets()[3]
+        captain.sections[0].body = "王都警備隊を率いる。"
+        var brother = friend
+        brother.id = "brother"
+        brother.title = "ルカ"
+        brother.avatar = avatarPresets()[1]
+        brother.sections[0].body = "港町を巡る行商人。"
+        var guardPage = friend
+        var relations = WikiSection(heading: "人間関係", body: "", links: [])
+        relations.addRelation(to: captain, arrow: "→", label: "剣の師として尊敬している")
+        relations.addRelation(to: brother, arrow: "↔", label: "姉弟。月に一度、手紙を交わす")
+        guardPage.sections.append(relations)
+        castWorld.replacePage(captain)
+        castWorld.replacePage(brother)
+        castWorld.replacePage(guardPage)
+        let map = mapScreen(castWorld, history: walk, routes: [.map(guardPage.id)])
+        let reversed = mapScreen(castWorld, history: walk, routes: [.article(guardPage.id), .map(guardPage.id), .map(captain.id)])
         let trailDB = LocalStory(subject: "trail-preview", root: root)
         let trailBook = Book(defaults: defaults)
         trailBook.local = trailDB
@@ -193,6 +215,11 @@ final class ScreenTests: XCTestCase {
             ("date", AnyView(StoryPanel(book: dateBook, panel: .advance))),
             ("advance", AnyView(transcript)),
             ("friend", AnyView(profile)),
+            ("relations", AnyView(map)),
+            ("relations-dark", AnyView(map)),
+            ("relations-reverse", AnyView(reversed)),
+            ("relations-picker", AnyView(RelationPicker(people: castWorld.people) { _ in })),
+            ("relations-editor", AnyView(RelationEditor(people: castWorld.people, source: guardPage) { _, _, _ in })),
             ("moments", AnyView(historyList)),
             ("moments-dark", AnyView(historyList)),
             ("moment-scene", AnyView(NavigationStack { SharedScene(history: walk, turn: 2) }.readingAppearance())),
@@ -294,6 +321,15 @@ final class ScreenTests: XCTestCase {
         }
     }
 
+    @MainActor private func mapScreen(_ world: World, history: SharedHistory, routes: [WikiRoute]) -> some View {
+        NavigationStack(path: .constant(routes)) {
+            Color.paper
+                .wikiDestinations(world: world, memories: history, path: .constant(routes)) { page in
+                    WikiArticle(world: world, page: page, memories: history) { _ in }
+                }
+        }.readingAppearance()
+    }
+
     @MainActor private func capture(_ name: String, screen: AnyView, defaults: UserDefaults,
                                     window: UIWindow, book: Book) async throws {
         let host = UIHostingController(rootView: screen.defaultAppStorage(defaults).frame(width: 375, height: 667))
@@ -310,7 +346,7 @@ final class ScreenTests: XCTestCase {
         if name.hasPrefix("interlude") || name.hasPrefix("calendar") || pages.contains(name) {
             try await Task.sleep(for: .milliseconds(400))
         }
-        if name.hasPrefix("expand") || name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")
+        if name.hasPrefix("relations") || name.hasPrefix("expand") || name.hasPrefix("speaker") || name.hasPrefix("subtle") || name.hasSuffix("cheeks")
             || name.hasPrefix("photo-") || faces.contains(name) {
             try await Task.sleep(for: .milliseconds(650))
         }

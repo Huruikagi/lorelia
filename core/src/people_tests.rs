@@ -51,6 +51,82 @@ fn context(db: &StoryStore, s: &StorySnapshot) -> String {
         .clone()
 }
 
+fn bonds(db: &StoryStore, s: &StorySnapshot, through: u32) -> Vec<PublicBond> {
+    db.public_bonds(
+        s.revision.clone(),
+        s.world.as_ref().unwrap().player.clone(),
+        through,
+    )
+    .unwrap()
+}
+
+#[test]
+fn only_explicit_bound_person_lines_form_edges() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let mut w = start(&db).world.unwrap();
+    w.pages[0].sections[0].body = "→ [[リゼ]]：同じ場所".into();
+    let lines = "昨日[[ユキ]]に会った。\n[[ユキ]]と同席\n→ [[ルカ]]：\n→ [[ルカ]]：[[ユキ]]の友人\n↔ [[リゼ]]：自分\n← [[門番]]：指揮する\n↔ [[ユキ]]：旅仲間\n→ [[ルカ]]: 片思い";
+    w.pages[1].sections.push(WikiSection {
+        heading: "人間関係".into(),
+        body: lines.into(),
+        links: vec![],
+    });
+    w.pages[0].sections.push(WikiSection {
+        heading: "人間関係".into(),
+        body: "↔ [[リゼ]]：旅仲間".into(),
+        links: vec![],
+    });
+    w.bind_links();
+    let edges = person_relations(w.clone());
+    assert_eq!(edges.len(), 3);
+    assert!(edges[0].mutual);
+    assert_eq!(edges[1].source, w.pages[2].id);
+    assert_eq!(edges[1].target, w.pages[1].id);
+    assert_eq!(edges[2].target, w.pages[3].id);
+    assert_eq!(edges[2].label, "片思い");
+    w.pages[2].title = "ルカ".into();
+    w.bind_links();
+    assert_eq!(person_relations(w.clone()), edges);
+    w.pages[2].category = "場所".into();
+    w.pages.remove(3);
+    w.bind_links();
+    assert_eq!(person_relations(w.clone()).len(), 1);
+    w.pages[1].sections[1].links.clear();
+    w.pages[2].category = PERSON.into();
+    w.pages[2].title = "ユキ".into();
+    w.pages[0].sections.pop();
+    w.bind_links();
+    assert!(person_relations(w).is_empty());
+}
+
+#[test]
+fn public_map_follows_scene_changes_edits_and_restore() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let s = start(&db);
+    let id = s.world_id.clone().unwrap();
+    let s = db.checkpoint(s.revision, "出会い前".into()).unwrap();
+    let slot = db.checkpoints(id).unwrap()[0].id.clone();
+    let turn = db.prepare(s.revision, "二人を紹介する".into()).unwrap();
+    assert!(turn.request().instructions.contains("人物相関図"));
+    let after = db.commit_scene(turn, scene("リゼは門番の弟子になった。",json!({
+        "entries":[{"page":"リゼ","category":"人物","heading":"人間関係","body":"→ [[門番]]：師と仰ぐ"}],
+        "secrets":[{"topic":"内通","fact":"ルカは門番の密偵","tags":["門番","ルカ"]}]
+    }))).unwrap();
+    let archive = db.record_at(after.revision.clone(), 1).unwrap();
+    assert!(person_relations(archive.before).is_empty());
+    assert_eq!(person_relations(archive.after).len(), 1);
+    assert_eq!(bonds(&db, &after, 1).len(), 1);
+    let mut w = after.world.unwrap();
+    w.pages[1].sections.last_mut().unwrap().body = "← [[門番]]：稽古をつける".into();
+    let edit = db.save_world(after.revision, w).unwrap();
+    let world = edit.world.unwrap();
+    assert_eq!(person_relations(world.clone())[0].source, world.pages[2].id);
+    let old = db.restore(edit.revision, slot).unwrap();
+    assert!(person_relations(old.world.unwrap()).is_empty());
+}
+
 #[test]
 fn private_beliefs_follow_people_and_only_the_current_path() {
     let dir = tempfile::tempdir().unwrap();
@@ -90,6 +166,9 @@ fn private_beliefs_follow_people_and_only_the_current_path() {
     assert!(!search.input[0].content.contains("南の港に向かう"));
     assert_eq!(moments(&db, &after, 1, 0).len(), 1);
     assert_eq!(moments(&db, &after, 1, 1)[1].relation, "友人");
+    assert_eq!(bonds(&db, &after, 0)[0].relation, "相談相手");
+    assert_eq!(bonds(&db, &after, 1).len(), 1);
+    assert_eq!(bonds(&db, &after, 1)[0].relation, "友人");
     let after = db
         .checkpoint(after.revision, "通行証を見せた後".into())
         .unwrap();
@@ -107,9 +186,11 @@ fn private_beliefs_follow_people_and_only_the_current_path() {
     assert_eq!(db.snapshot().unwrap(), after);
     let other = db.commit(redo, "門は閉じていた。".into()).unwrap();
     assert_eq!(moments(&db, &other, 1, 2).len(), 1);
+    assert_eq!(bonds(&db, &other, 2)[0].relation, "相談相手");
     assert!(context(&db, &other).contains("南の港に向かう"));
     let copy = db.select_book(other.revision, id.clone(), true).unwrap();
     assert!(moments(&db, &copy, 1, 3).is_empty());
+    assert!(bonds(&db, &copy, 3).is_empty());
     let original = db.select_book(copy.revision, id, false).unwrap();
     let recovered = db.restore(original.revision, later).unwrap();
     assert_eq!(moments(&db, &recovered, 1, 5).len(), 2);
@@ -117,6 +198,7 @@ fn private_beliefs_follow_people_and_only_the_current_path() {
     let restored = db.restore(recovered.revision, slot).unwrap();
     assert_eq!(moments(&db, &restored, 1, 5).len(), 1);
     assert_eq!(moments(&db, &restored, 1, 5)[0].relation, "相談相手");
+    assert_eq!(bonds(&db, &restored, 5)[0].relation, "相談相手");
     assert!(context(&db, &restored).contains("南の港に向かう"));
     assert!(
         db.shared_moments(after.revision, "x".into(), "y".into(), 1)
