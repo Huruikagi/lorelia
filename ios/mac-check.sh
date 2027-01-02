@@ -30,10 +30,19 @@ common=(-project Lorelia.xcodeproj -scheme Lorelia -derivedDataPath DerivedData 
 sim=("${common[@]}" -destination "platform=iOS Simulator,id=$device")
 xcodebuild -quiet "${sim[@]}" build-for-testing
 xcrun simctl bootstatus "$device" -b
+# Simulator caches outlive this build, including previews gated on build flags.
+touch DerivedData/preview-start
 xcodebuild "${sim[@]}" -parallel-testing-enabled NO test-without-building
 data=$(xcrun simctl get_app_container "$device" com.huruikagi.lorelia data)
 mkdir -p DerivedData/previews
-cp "$data"/Library/Caches/wiki-*.png DerivedData/previews/
+for image in "$data"/Library/Caches/wiki-*.png; do
+    [[ "$image" -nt DerivedData/preview-start ]] || continue
+    cp "$image" DerivedData/previews/
+done
+if [[ ! -f DerivedData/previews/wiki-default.png ]]; then
+    echo "No current default dialogue preview was captured." >&2
+    exit 1
+fi
 xcrun simctl install "$device" DerivedData/Build/Products/Debug-iphonesimulator/Lorelia.app
 xcrun simctl launch "$device" com.huruikagi.lorelia
 sleep 3

@@ -13,6 +13,8 @@ final class ScreenTests: XCTestCase {
         book.local = local
         book.display(story)
         var world = try StoryFixtures.sample()
+        // IDs are random; pin the portrait so repeated snapshots are comparable.
+        world.pages[0].avatar = avatarPresets()[4]
         let before = world
         var hero = world.pages[0]
         hero.sections = [
@@ -38,12 +40,13 @@ final class ScreenTests: XCTestCase {
         let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
         let window = UIWindow(windowScene: scene)
         defer { window.isHidden = true }
-        var trace = GenerationTrace(operation: "世界を作っています", estimate: Detail.deep.estimate, started: Date())
+        let start = Date(timeIntervalSince1970: 1_798_761_600)
+        var trace = GenerationTrace(operation: "世界を作っています", estimate: Detail.deep.estimate, started: start)
         trace.pages = 5
         trace.stage = "設定集が5ページできました"
         trace.result = "短時間の実行枠が期限切れ"
-        trace.lastProgress = Date()
-        trace.ended = Date()
+        trace.lastProgress = start.addingTimeInterval(23)
+        trace.ended = start.addingTimeInterval(30)
         let cast = SceneCast(speakers: [
             SceneSpeaker(name: "ミナ", parts: avatarPresets()[0]),
             SceneSpeaker(name: "ルカ", parts: avatarPresets()[1])
