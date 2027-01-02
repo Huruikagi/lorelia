@@ -30,13 +30,9 @@ enum ReadingTheme: String, CaseIterable {
 
 struct DialoguePreview: View {
     private static let cast: SceneCast = {
-        var cast = SceneCast()
         let presets = avatarPresets()
-        cast.names["ミナ・レイン"] = presets[5]
-        cast.shortNames["ミナ・レイン"] = "ミナ"
-        cast.playerName = "ルカ"
-        cast.player = presets[0]
-        return cast
+        let mina = SceneSpeaker(name: "ミナ・レイン", parts: presets[5], shortName: "ミナ")
+        return SceneCast(speakers: [mina], player: SceneSpeaker(name: "ルカ", parts: presets[0]))
     }()
     private static let pages = ["ミナ・レイン", "北門", "白銀騎士団"].map {
         WikiPage(id: $0, title: $0, category: "見本", shortName: "", avatar: [], photo: nil, sections: [])

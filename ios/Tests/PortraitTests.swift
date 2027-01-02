@@ -70,7 +70,7 @@ final class PortraitTests: XCTestCase {
         let bytes = try await reopened.photo(id)
         XCTAssertEqual(bytes, data)
         let cast = SceneCast(try XCTUnwrap(saved.world))
-        XCTAssertEqual(cast.playerPhoto, id)
-        XCTAssertEqual(cast.blocks(AttributedString("ミナ「行こう」")).first?.photo, id)
+        XCTAssertEqual(cast.player?.photo, id)
+        XCTAssertEqual(cast.blocks(AttributedString("ミナ「行こう」")).first?.speaker?.photo, id)
     }
 }

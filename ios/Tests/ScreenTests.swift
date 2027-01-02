@@ -44,8 +44,10 @@ final class ScreenTests: XCTestCase {
         trace.result = "短時間の実行枠が期限切れ"
         trace.lastProgress = Date()
         trace.ended = Date()
-        var cast = SceneCast()
-        cast.names = ["ミナ": avatarPresets()[0], "ルカ": avatarPresets()[1]]
+        let cast = SceneCast(speakers: [
+            SceneSpeaker(name: "ミナ", parts: avatarPresets()[0]),
+            SceneSpeaker(name: "ルカ", parts: avatarPresets()[1])
+        ])
         let lines = "西の空に、最後の光が残っていた。\nミナ「待って。門が閉まる前に、この手紙だけでも届けないと」\nルカ「僕も一緒に行くよ」\n二人は顔を見合わせた。\n「そこで何をしている？」"
         // The first and last speakers have no text link on their names.
         var exchangeWorld = world
@@ -56,14 +58,15 @@ final class ScreenTests: XCTestCase {
             "ミナは門を指さした。\nミナ「北門で会える？」\nルカ「日暮れに行くよ」\nミナ「待ってるね」",
             pages: exchangeWorld.pages, turn: 2)
         let exchangeCast = SceneCast(exchangeWorld, turn: 2)
-        XCTAssertEqual(exchangeCast.blocks(exchanges, hideNames: true).compactMap { $0.speakerLink?.lastPathComponent },
+        XCTAssertEqual(exchangeCast.blocks(exchanges, hideNames: true).compactMap { $0.speaker?.link?.lastPathComponent },
                        [world.player, "luka", world.player])
         let alignment = Dialogue(text: exchanges, cast: exchangeCast)
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
-        var speakers = SceneCast()
         let fullName = "エリザベート・フォン・ローゼン"
-        speakers.names = [fullName: avatarPresets()[2], "カイ": avatarPresets()[4]]
-        speakers.shortNames[fullName] = "リゼ"
+        let speakers = SceneCast(speakers: [
+            SceneSpeaker(name: fullName, parts: avatarPresets()[2], shortName: "リゼ"),
+            SceneSpeaker(name: "カイ", parts: avatarPresets()[4])
+        ])
         let passage = VStack(alignment: .leading, spacing: 18) {
             Dialogue(text: AttributedString("鐘が三度鳴った。宿の扉が開き、潮の匂いがふわりと流れ込んだ。\n\(fullName)「ただいま！」\nカイ「ずいぶん遅かったな」"), cast: speakers)
             Dialogue(text: AttributedString("「それで、船員には会えた？」"), cast: speakers, player: true)
