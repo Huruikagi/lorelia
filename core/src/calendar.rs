@@ -30,6 +30,7 @@ pub struct StoryMonth {
     pub days: u32,
     pub sunday_offset: u32,
     pub entries: Vec<CalendarEntry>,
+    pub schedules: Vec<crate::PublicSchedule>,
 }
 
 // Same proleptic Gregorian calendar as the story clock, even for early era years.
@@ -161,6 +162,23 @@ impl StoryStore {
                     });
                 }
             }
+            let mut schedules = crate::attributes::recurring::visible(db, book, u32::MAX)?.upcoming;
+            schedules.retain(|s| {
+                s.page_id
+                    .as_ref()
+                    .is_none_or(|id| world.pages.iter().any(|p| &p.id == id))
+            });
+            for rule in &schedules {
+                if rule.next.starts_with(&prefix) {
+                    entries.push(CalendarEntry {
+                        kind: CalendarKind::Scheduled,
+                        at: rule.next.clone(),
+                        turn: None,
+                        thread: None,
+                        title: format!("{}（{}）　{}", rule.name, rule.cycle, rule.detail),
+                    });
+                }
+            }
             for rule in &world.timeline.rules {
                 if rule.starts.starts_with(&prefix) {
                     entries.push(CalendarEntry {
@@ -192,6 +210,7 @@ impl StoryStore {
             Ok(StoryMonth {
                 days: month_days(year, month),
                 sunday_offset: first_weekday(year, month),
+                schedules,
                 entries,
             })
         })

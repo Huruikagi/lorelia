@@ -223,7 +223,8 @@ final class ScreenTests: XCTestCase {
         【記録】
         {"at":"0042-04-01 17:00","summary":"宿に戻った。","entries":[],"rules":[],"attributes":[
           {"op":"pay","to":"\(purse.id)","amount":200,"note":"討伐依頼の報酬","evidence":"報酬を受け取り"},
-          {"op":"pay","from":"\(purse.id)","amount":30,"note":"白鹿亭の宿代","evidence":"白鹿亭の宿代を払った"}]}
+          {"op":"pay","from":"\(purse.id)","amount":30,"note":"白鹿亭の宿代","evidence":"白鹿亭の宿代を払った"}],
+          "recurring":[{"op":"schedule","page":"\(bagWorld.player)","public":true,"name":"白鹿亭の宿代","next":"0042-04-02 07:00","every":1,"unit":"day","until":"チェックアウトまで","action":{"kind":"add","item":"旅費","delta":-30}}]}
         """, completed: true))
         bagBook.display(paid)
         let paidHistory = try XCTUnwrap(SharedHistory(local: bagLocal, story: paid, book: bagBook))
@@ -233,6 +234,10 @@ final class ScreenTests: XCTestCase {
         XCTAssertEqual(entries.map(\.balance), [240, 270, 70, 100])
         XCTAssertEqual(Set(entries.map(\.id)).count, 4)
         let screens: [(String, AnyView)] = developerScreens + [
+            ("calendar-recurring", AnyView(JournalView(book: bagBook, local: bagLocal, path: [.calendar]))),
+            ("attributes-recurring", AnyView(NavigationStack {
+                WikiArticle(world: bagWorld, page: bagWorld.pages[0], memories: paidHistory) { _ in }
+            }.readingAppearance())),
             ("bag-wallet", AnyView(NavigationStack {
                 WalletHistory(wallet: wallet, history: paidHistory, clock: bagWorld.timeline)
             }.readingAppearance())),

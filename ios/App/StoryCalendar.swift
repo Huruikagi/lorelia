@@ -221,6 +221,7 @@ struct StoryCalendar: View {
                     let days = Dictionary(grouping: month.entries) { Int($0.at.dropFirst(8).prefix(2)) ?? 0 }
                     grid(month, days: days)
                     entries(days[cursor.day] ?? [])
+                    ScheduleList(rows: month.schedules, clock: clock)
                 } else if failed {
                     Button("カレンダーを再読み込み") { retry += 1 }
                 } else {

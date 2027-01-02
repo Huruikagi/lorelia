@@ -188,7 +188,7 @@ struct ReviewMaterial: Encodable {
         let version = info?["CFBundleShortVersionString"] as? String ?? "local"
         let build = info?["CFBundleVersion"] as? String ?? "0"
         row = DebriefRecord(id: UUID(), date: Date(), turn: turn, mode: mode, model: model,
-                            build: "\(version) (\(build))", promptVersion: "\(target.rawValue)-0.31.0 / review-6",
+                            build: "\(version) (\(build))", promptVersion: "\(target.rawValue)-0.32.0 / review-6",
                             rewrite: rewrite, target: target)
     }
 

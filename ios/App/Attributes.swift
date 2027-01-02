@@ -9,10 +9,15 @@ extension SharedHistory {
 struct AttributeSource: DynamicProperty {
     @State private var key: String?
     @State private var items: [PublicAttribute] = []
+    @State private var snapshot: ScheduleSnapshot?
     @State private var failed = false
 
     func rows(_ history: SharedHistory?) -> [PublicAttribute] {
         key == history?.attributeKey ? items : []
+    }
+
+    func schedules(_ history: SharedHistory?) -> ScheduleSnapshot? {
+        key == history?.attributeKey ? snapshot : nil
     }
 
     func hasError(_ history: SharedHistory?) -> Bool {
@@ -20,15 +25,18 @@ struct AttributeSource: DynamicProperty {
     }
 
     @MainActor func load(_ history: SharedHistory?) async {
-        guard let history else { key = nil; items = []; failed = false; return }
+        guard let history else { key = nil; items = []; snapshot = nil; failed = false; return }
         do {
             let result = try await history.local.attributes(history.story, through: history.through)
+            let records = try await history.local.schedules(history.story, through: history.through)
             try Task.checkCancellation()
             items = result
+            snapshot = records
             failed = false
         } catch {
             guard !Task.isCancelled else { return }
             items = []
+            snapshot = nil
             failed = true
         }
         key = history.attributeKey

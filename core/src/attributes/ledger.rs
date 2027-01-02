@@ -108,11 +108,13 @@ impl Entry {
 pub(super) struct Ledger<'a> {
     items: &'a mut [Item],
     pub entries: Vec<Entry>,
+    sequences: Vec<usize>,
 }
 
 impl<'a> Ledger<'a> {
     pub fn new(items: &'a mut [Item], first_new: usize) -> Self {
         let mut ledger = Self {
+            sequences: vec![0; items.len()],
             items,
             entries: Vec::new(),
         };
@@ -124,17 +126,21 @@ impl<'a> Ledger<'a> {
         ledger
     }
 
-    fn record(&mut self, idx: usize, delta: i64, balance: i64, note: &str, opening: bool) {
+    pub(super) fn record(
+        &mut self,
+        idx: usize,
+        delta: i64,
+        balance: i64,
+        note: &str,
+        opening: bool,
+    ) {
         let wallet = &self.items[idx];
         if !wallet.public {
             return;
         }
         // Local sequence numbers must not expose operations on hidden wallets.
-        let sequence = self
-            .entries
-            .iter()
-            .filter(|e| e.wallet == wallet.id)
-            .count();
+        let sequence = self.sequences[idx];
+        self.sequences[idx] += 1;
         self.entries.push(Entry {
             wallet: wallet.id.clone(),
             sequence,
@@ -228,12 +234,21 @@ impl<'a> Ledger<'a> {
         payments: Vec<Payment>,
         purchases: Vec<Purchase>,
         reply: &str,
+        run: &super::recurring::Run,
     ) -> Result<()> {
         let mut seen = HashSet::new();
         let mut debits = HashSet::new();
         for p in payments {
             let from = p.from.as_ref().map(|k| self.find(k)).transpose()?;
             let to = p.to.as_ref().map(|k| self.find(k)).transpose()?;
+            if p.amount <= 0 {
+                return Err(INVALID);
+            }
+            if from.is_some_and(|i| run.duplicate(i, -p.amount))
+                || to.is_some_and(|i| run.duplicate(i, p.amount))
+            {
+                return Err(StoryError::TimelineMismatch);
+            }
             let visible = [from, to]
                 .into_iter()
                 .flatten()

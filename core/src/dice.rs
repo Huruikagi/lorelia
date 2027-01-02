@@ -4,7 +4,7 @@ use crate::{Generation, PendingTurn, Result, StoryError, StoryMessage};
 use serde::{Deserialize, Serialize};
 mod tables;
 pub use tables::DiceTable;
-pub(crate) use tables::Tables;
+pub(crate) use tables::{Tables, load_tables};
 
 #[derive(Clone, Copy, Debug, PartialEq, uniffi::Enum)]
 pub enum Chance {

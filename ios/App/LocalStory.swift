@@ -163,6 +163,11 @@ actor LocalStory {
         return try database().walletHistory(revision: state.revision, wallet: wallet, through: through)
     }
 
+    func schedules(_ state: StorySnapshot, through: UInt32) throws -> ScheduleSnapshot {
+        try Task.checkCancellation()
+        return try database().schedules(revision: state.revision, through: through)
+    }
+
     func attributes(_ state: StorySnapshot, through: UInt32) throws -> [PublicAttribute] {
         try Task.checkCancellation()
         return try database().publicAttributes(revision: state.revision, through: through)

@@ -23,30 +23,50 @@ pub(crate) struct Definition {
 
 pub(crate) type Tables = BTreeMap<String, Definition>;
 
+pub(crate) fn load_tables(db: &Connection, book: &str, through: Option<u32>) -> Result<Tables> {
+    let mut tables = Tables::new();
+    if let Some(last) = through {
+        let mut q = db.prepare(
+            "SELECT name,data FROM (
+                        SELECT d.name,d.data,row_number() OVER (
+                            PARTITION BY d.name ORDER BY t.ordinal DESC
+                        ) AS rank FROM draw_tables d JOIN turns t ON t.scene=d.scene
+                        WHERE t.book=?1 AND t.ordinal<=?2
+                     ) WHERE rank=1",
+        )?;
+        let mut rows = q.query(params![book, last])?;
+        while let Some(row) = rows.next()? {
+            let json: String = row.get(1)?;
+            let table = serde_json::from_str(&json).map_err(|_| StoryError::Storage)?;
+            tables.insert(row.get(0)?, table);
+        }
+    }
+    Ok(tables)
+}
+
+impl Definition {
+    pub(crate) fn has_result(&self, label: &str) -> bool {
+        self.outcomes.iter().any(|row| row.result == label)
+    }
+    pub(crate) fn pick(&self) -> Result<(u32, String)> {
+        let sides = self.outcomes.last().ok_or(StoryError::Storage)?.max;
+        let value = super::sample(sides)?;
+        let row = self
+            .outcomes
+            .iter()
+            .find(|row| value <= row.max)
+            .ok_or(StoryError::Storage)?;
+        Ok((value, row.result.clone()))
+    }
+}
+
 #[uniffi::export]
 impl StoryStore {
     // Freeze only definitions visible BEFORE this action. A rewrite sees the
     // previous version; a restored checkpoint cannot see later registrations.
     pub fn prepare_tables(&self, pending: Arc<PendingTurn>) -> Result<()> {
         let tables = self.current(&pending.revision, |db, book| {
-            let mut tables = Tables::new();
-            if let Some(last) = pending.prior {
-                let mut q = db.prepare(
-                    "SELECT name,data FROM (
-                        SELECT d.name,d.data,row_number() OVER (
-                            PARTITION BY d.name ORDER BY t.ordinal DESC
-                        ) AS rank FROM draw_tables d JOIN turns t ON t.scene=d.scene
-                        WHERE t.book=?1 AND t.ordinal<=?2
-                     ) WHERE rank=1",
-                )?;
-                let mut rows = q.query(params![book, last])?;
-                while let Some(row) = rows.next()? {
-                    let json: String = row.get(1)?;
-                    let table = serde_json::from_str(&json).map_err(|_| StoryError::Storage)?;
-                    tables.insert(row.get(0)?, table);
-                }
-            }
-            Ok(tables)
+            load_tables(db, book, pending.prior)
         })?;
         pending
             .tables

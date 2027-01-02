@@ -177,6 +177,13 @@ struct WikiBrowser: View {
                 }
             }
             if let record, !before && search.isEmpty {
+                if let results = attributes.schedules(memories)?.results, !results.isEmpty {
+                    Section("定期処理の結果") {
+                        ForEach(results.indices, id: \.self) { index in
+                            Label(results[index], systemImage: "repeat").monospacedDigit()
+                        }
+                    }
+                }
                 if let roll = record.roll {
                     Section("ダイス判定") { DiceView(roll: roll, display: .detail) }
                 }
@@ -186,6 +193,9 @@ struct WikiBrowser: View {
                         InventoryView(history: memories, world: world)
                     } label: { Label("このときの持ち物", systemImage: "bag") }
                 }
+            }
+            if search.isEmpty, let schedules = attributes.schedules(memories) {
+                ScheduleList(rows: schedules.upcoming.filter { $0.pageId == nil }, clock: world.timeline)
             }
             Section {
                 Text(world.title).font(.title2.bold())
@@ -290,6 +300,9 @@ struct WikiArticle: View {
                     }
                     PageAttributes(rows: attributes.rows(memories).filter { $0.pageId == page.id },
                                    history: memories, clock: world.timeline)
+                    if let schedules = attributes.schedules(memories) {
+                        ScheduleList(rows: schedules.upcoming.filter { $0.pageId == page.id }, clock: world.timeline)
+                    }
                     if page.category == "人物" {
                         NavigationLink(value: WikiRoute.map(page.id)) {
                             Label("この人の相関図", systemImage: "point.3.connected.trianglepath.dotted")

@@ -199,6 +199,9 @@ impl StoryStore {
         let mut request = world::scene(context);
         if narrating {
             request.instructions.push_str(crate::attributes::GUIDE);
+            request
+                .instructions
+                .push_str(crate::attributes::recurring::GUIDE);
             request.instructions.push_str(crate::inventory::GUIDE);
             request.instructions.push_str(crate::secrets::GUIDE);
             request.instructions.push_str(crate::people::GUIDE);
@@ -212,6 +215,15 @@ impl StoryStore {
             prompt.unwrap_or_default(),
             &mut request.instructions,
         )?;
+        if let Some(crate::advance::AdvanceTarget::At(end)) = &time_target
+            && let Some(context) = request.input.first_mut()
+        {
+            context
+                .content
+                .push_str(&self.current(&state.revision, |db, book| {
+                    crate::attributes::recurring::forecast(db, book, state.turn_count, base, end)
+                })?);
+        }
         Ok(SceneInput {
             request,
             time_target,

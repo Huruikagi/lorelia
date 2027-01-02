@@ -18,6 +18,7 @@ pub(crate) const GUIDE: &str = r#"
 pub(crate) struct SceneNotes {
     pub inventory: Vec<crate::inventory::Change>,
     pub attributes: Vec<crate::attributes::Operation>,
+    pub recurring: crate::attributes::recurring::Patch,
     pub agenda: crate::agenda::Patch,
     pub secrets: crate::secrets::SecretPatch,
     pub knowledge: Value,
@@ -104,7 +105,7 @@ impl SceneNotes {
             book,
             scene,
             world,
-            (self.attributes, charges),
+            (self.attributes, charges, self.recurring),
             public,
             &mut private,
         )?;

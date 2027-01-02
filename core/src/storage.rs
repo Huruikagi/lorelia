@@ -237,6 +237,10 @@ impl StoryStore {
                 PRIMARY KEY(wallet,scene,seq)
             );
             CREATE INDEX IF NOT EXISTS wallet_scene ON wallet_entries(scene);
+            CREATE TABLE IF NOT EXISTS scene_recurring (
+                scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
+                data TEXT NOT NULL
+            );
             CREATE TABLE IF NOT EXISTS scene_attributes (
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL

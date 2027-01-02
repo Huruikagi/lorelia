@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
 mod ledger;
+pub(crate) mod recurring;
 pub use ledger::WalletEntry;
 pub(crate) use ledger::{Purchase, WalletRef};
 
@@ -211,6 +212,9 @@ pub(crate) fn context(
             text.push_str(&serde_json::to_string(&group).map_err(|_| StoryError::Storage)?);
         }
     }
+    if narrator {
+        text.push_str(&recurring::context(db, book, through, world)?);
+    }
     Ok(text)
 }
 
@@ -306,7 +310,7 @@ pub(crate) fn save(
     book: &str,
     scene: i64,
     world: &World,
-    changes: (Vec<Operation>, Vec<Purchase>),
+    changes: (Vec<Operation>, Vec<Purchase>, recurring::Patch),
     public: [&str; 3],
     private: &mut Vec<String>,
 ) -> Result<()> {
@@ -315,12 +319,16 @@ pub(crate) fn save(
     let mut items = read(db, book, u32::MAX)?.1;
     let original = items.clone();
     items.retain(|a| attached(world, &a.page));
-    let (ops, purchases) = changes;
+    let (ops, purchases, patch) = changes;
+    let run = recurring::Run::start(db, book, world, &mut items, patch)?;
+    run.check(&items, &ops)?;
     let first_new = items.len();
     let payments = apply(&mut items, world, ops)?;
     let mut ledger = ledger::Ledger::new(&mut items, first_new);
-    ledger.settle(world, payments, purchases, public[0])?;
+    run.post(&mut ledger);
+    ledger.settle(world, payments, purchases, public[0], &run)?;
     let entries = ledger.entries;
+    run.save(db, scene, world, &items, public, private)?;
     let hidden = || original.iter().chain(&items).filter(|a| !a.public);
     for a in hidden() {
         if public.iter().any(|text| disclosed(a, text)) {

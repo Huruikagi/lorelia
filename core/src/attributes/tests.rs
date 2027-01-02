@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 mod money;
+mod recurring_tests;
 
 fn response(ops: Value) -> String {
     format!(

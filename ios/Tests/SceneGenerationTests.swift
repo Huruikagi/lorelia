@@ -2,6 +2,50 @@ import XCTest
 @testable import Lorelia
 
 final class SceneGenerationTests: XCTestCase {
+    @MainActor func testRoomChargeInterruptsSkipWithoutCommittingFutureScene() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "rent", root: root)
+        let start = try await StoryFixtures.inventory(local)
+        let player = try XCTUnwrap(start.world?.player)
+        let contract = try await local.prepare(start, text: "毎朝30Gで泊まる")
+        let agreed = try await local.finish(contract, stream: StoryStream(text: """
+        宿の主人と契約した。
+        【記録】
+        {"at":"0042-04-01 09:00","summary":"長期滞在","entries":[],"rules":[],"recurring":[
+          {"op":"schedule","page":"\(player)","public":true,"name":"宿代","next":"0042-04-02 07:00","every":1,"unit":"day","action":{"kind":"add","item":"旅費","delta":-30}}]}
+        """, completed: true))
+        let turn = try await local.prepare(agreed, text: "【42年4月8日 7:00まで】研究する")
+        let direction = SceneDirection(acting: .playerOnly, mismatch: .ask,
+                                       narration: Narration(length: .brisk, style: ""), instruction: "")
+        let scene = SceneGeneration(book: Book(), local: local, turn: turn, direction: direction)
+        var calls = 0
+        let outcome = try await scene.run { request in
+            calls += 1
+            if calls == 1 {
+                return StoryStream(text: """
+                一週間が過ぎた。
+                【記録】
+                {"at":"0042-04-08 07:00","summary":"研究終了","entries":[],"rules":[]}
+                """, completed: true)
+            }
+            XCTAssertTrue(request.input.last?.content.contains("0042-04-04 07:00") == true)
+            return StoryStream(text: """
+            宿の主人が扉を叩いた。
+            【記録】
+            {"at":"0042-04-04 07:00","summary":"宿代が足りない。","entries":[],"rules":[],"pause":"扉を叩いた"}
+            """, completed: true)
+        }
+        guard case .saved(let saved) = outcome else { return XCTFail("Expected interrupt") }
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(saved.turnCount, agreed.turnCount + 1)
+        let rows = try await local.attributes(saved, through: saved.turnCount)
+        XCTAssertEqual(rows.first?.value.formatted, "10 G")
+        let records = try await local.schedules(saved, through: saved.turnCount)
+        XCTAssertEqual(records.upcoming.first?.next, "0042-04-05 07:00")
+        XCTAssertTrue(records.results.first?.contains("未払い") == true)
+    }
+
     private let lookup = #"【検索】["鐘"]"#
     private let dice = #"【ダイス】{"reason":"足音の大きさ","dice":"1d6","outcomes":[{"max":2,"result":"微か"},{"max":6,"result":"大きい"}]}"#
     private let missed = """

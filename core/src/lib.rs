@@ -24,6 +24,7 @@ mod timeline;
 mod wiki;
 mod world;
 pub use advance::*;
+pub use attributes::recurring::{PublicSchedule, ScheduleSnapshot};
 pub use attributes::{AttributeValue, PublicAttribute, WalletEntry};
 pub use avatar::*;
 pub use calendar::*;

@@ -29,7 +29,7 @@ struct SceneGeneration {
     var review: GenerationReview?
     #endif
 
-    // At most search → roll → scene, or one time correction for a direct scene.
+    // Keep any lookup and dice result when a schedule needs a corrected ending.
     func run(generate: @MainActor (Generation) async throws -> StoryStream) async throws -> Outcome {
         @MainActor func ask(_ request: Generation) async throws -> StoryStream {
             let response = try await generate(request)
@@ -77,11 +77,17 @@ struct SceneGeneration {
         book.metrics = metrics + initial
         do {
             return try await resolve(response, canAsk: canAsk)
-        } catch StoryError.TimelineMismatch where !searched && !rolled {
+        } catch StoryError.TimelineMismatch {
+            let correction = turn.scheduleCorrection()
+            guard correction != nil || (!searched && !rolled) else { throw StoryError.TimelineMismatch }
             book.pending = ""
             book.generating = true
             book.stage = "作中の時間を確認して再生成中"
-            var retry = first
+            var retry = correction == nil ? first : request
+            if let correction {
+                retry.input.append(StoryMessage(role: "user", content: correction))
+                retry.instructions += "\n定期処理の確定結果のatで必ず終えます。pauseがtrueなら本人の判断が必要な場面を描いてpauseに引用します。privateと非公開項目は伏せ、支払いなどを再計上せず、ダイスを追加しません。"
+            }
             retry.instructions += "\n作中日時と記録が合わなかったため、検索せず最初から描き直します。予約を時刻順に見直し、末尾atまでの全件だけをhappenedに入れ、別行動の関係者も更新します。応答が必要ならそこで止め、未公開の内容を伏せます。"
             #if LORELIA_DEBRIEF
             review?.retry()

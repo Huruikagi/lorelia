@@ -23,6 +23,7 @@ pub struct PendingTurn {
     pub(crate) prior: Option<u32>,
     pub(crate) roll: std::sync::Mutex<Option<crate::DiceRoll>>,
     pub(crate) tables: std::sync::OnceLock<crate::dice::Tables>,
+    pub(crate) recurring: crate::attributes::recurring::Session,
 }
 
 #[uniffi::export]
@@ -34,6 +35,10 @@ impl PendingTurn {
 
     pub fn request(&self) -> Generation {
         self.input.request.clone()
+    }
+
+    pub fn schedule_correction(&self) -> Option<String> {
+        self.recurring.lock().ok()?.correction.clone()
     }
 }
 
@@ -52,6 +57,7 @@ impl StorySnapshot {
         Ok(Arc::new(PendingTurn {
             roll: Default::default(),
             tables: Default::default(),
+            recurring: Default::default(),
             prior: self.opening.as_ref().map(|_| self.turn_count),
             base: self.world.ok_or(StoryError::WrongStage)?,
             revision: self.revision,
@@ -123,8 +129,9 @@ impl StoryStore {
         pending: Arc<PendingTurn>,
         response: String,
     ) -> Result<StorySnapshot> {
-        let (reply, mut frame, recap, notes) =
+        let (reply, mut frame, recap, mut notes) =
             SceneRecord::from_response(&pending.base, &response, &pending.input.complete_sections)?;
+        notes.recurring.session = pending.recurring.clone();
         frame.roll = pending
             .roll
             .lock()
