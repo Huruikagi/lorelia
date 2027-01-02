@@ -185,6 +185,16 @@ struct ReviewMaterial: Encodable {
     func retry() { row.retried = true }
     func check(_ result: SceneCheck) { row.checks.append(result) }
 
+    func rejected(_ error: StoryError) {
+        switch error {
+        case .TimelineMismatch: check(.timelineMismatch)
+        case .InvalidRecord: check(.invalidRecord)
+        case .InvalidWorld: check(.invalidWorld)
+        case .Empty: check(.empty)
+        default: break
+        }
+    }
+
     func take() -> ReviewMaterial? {
         guard var value = material, !value.attempts.isEmpty, !row.checks.isEmpty else { return nil }
         material = nil

@@ -1,0 +1,110 @@
+import XCTest
+@testable import Lorelia
+
+final class SceneGenerationTests: XCTestCase {
+    private let lookup = #"【検索】["鐘"]"#
+    private let missed = """
+    日が暮れた。
+    【記録】
+    {"at":"0042-03-31 19:00","summary":"宿","entries":[],"rules":[]}
+    """
+    private let arrival = """
+    仲間の足音がした。
+    【記録】
+    {"at":"0042-03-31 19:30","summary":"宿","entries":[],"rules":[],"pause":"仲間の足音がした"}
+    """
+
+    // Only the transport is scripted. The pending turn, lookup, validation and
+    // commit go through the same Rust store as a live scene.
+    @MainActor private func scenario(_ check: @MainActor (SceneGeneration, StorySnapshot) async throws -> Void) async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "scene", root: root)
+        let state = try await StoryFixtures.longStory(local, turns: 1)
+        let turn = try await local.prepare(state, text: "【仲間が帰るまで】宿で待つ")
+        let direction = SceneDirection(acting: .playerOnly, mismatch: .ask,
+                                       narration: Narration(length: .brisk, style: "台詞中心"), instruction: "雨の音を描く")
+        let scene = SceneGeneration(book: Book(), local: local, turn: turn, direction: direction)
+        #if LORELIA_DEBRIEF
+        var tracked = scene
+        tracked.review = TurnReview(mode: .manual, turn: 2, model: "test", rewrite: false, epoch: UUID())
+        try await check(tracked, state)
+        #else
+        try await check(scene, state)
+        #endif
+    }
+
+    @MainActor func testTimeCorrectionReplacesRejectedTextAndCommitsOnlyOnce() async throws {
+        try await scenario { scene, state in
+            var requests: [Generation] = []
+            let outcome = try await scene.run { request in
+                requests.append(request)
+                if requests.count == 1 {
+                    scene.book.pending = "日が暮れた。"
+                    scene.book.metrics = "first"
+                    return StoryStream(text: missed, completed: true)
+                }
+                XCTAssertTrue(scene.book.pending.isEmpty)
+                scene.book.metrics = "second"
+                return StoryStream(text: arrival, completed: true)
+            }
+            guard case .saved(let saved) = outcome else { return XCTFail("Expected a saved scene") }
+            XCTAssertEqual(requests.count, 2)
+            XCTAssertEqual(requests.first?.input, requests.last?.input)
+            XCTAssertTrue(requests.last?.instructions.contains("検索せず") == true)
+            XCTAssertEqual(saved.turnCount, state.turnCount + 1)
+            XCTAssertEqual(saved.messages.last?.content, "仲間の足音がした。")
+            XCTAssertEqual(saved.world?.timeline.at, "0042-03-31 19:30")
+            XCTAssertEqual(scene.book.metrics, "初回の応答\nfirst\n\n時間を確認した応答\nsecond")
+            #if LORELIA_DEBRIEF
+            XCTAssertEqual(scene.review?.row.checks, [.timelineMismatch, .saved])
+            XCTAssertEqual(scene.review?.row.retried, true)
+            #endif
+        }
+    }
+
+    @MainActor func testSearchUsesTheOnlyFollowUpEvenIfTimeIsWrong() async throws {
+        try await scenario { scene, state in
+            var requests: [Generation] = []
+            do {
+                _ = try await scene.run { request in
+                    requests.append(request)
+                    return StoryStream(text: requests.count == 1 ? lookup : missed, completed: true)
+                }
+                XCTFail("Expected a timeline mismatch")
+            } catch StoryError.TimelineMismatch {}
+            XCTAssertEqual(requests.count, 2)
+            let followUp = try XCTUnwrap(requests.last)
+            XCTAssertTrue(followUp.input[0].content.contains("追加検索"))
+            XCTAssertEqual(followUp.input.filter { $0.content.contains("雨の音を描く") }.count, 1)
+            let unchanged = try await scene.local.load()
+            XCTAssertEqual(unchanged.revision, state.revision)
+            #if LORELIA_DEBRIEF
+            XCTAssertEqual(scene.review?.row.checks, [.timelineMismatch])
+            XCTAssertEqual(scene.review?.row.searched, true)
+            XCTAssertEqual(scene.review?.row.retried, false)
+            #endif
+        }
+    }
+
+    @MainActor func testClarificationNeverCommitsAfterEitherFollowUpOrFirstAttempt() async throws {
+        for prefix in [[], [lookup], [missed]] {
+            try await scenario { scene, state in
+                var replies = prefix + ["【確認】宿で待ちますか？"]
+                let outcome = try await scene.run { _ in
+                    let text = try XCTUnwrap(replies.first)
+                    replies.removeFirst()
+                    return StoryStream(text: text, completed: true)
+                }
+                guard case .clarification(let question) = outcome else { return XCTFail("Unexpected save") }
+                XCTAssertEqual(question, "宿で待ちますか？")
+                XCTAssertTrue(replies.isEmpty)
+                let unchanged = try await scene.local.load()
+                XCTAssertEqual(unchanged.revision, state.revision)
+                #if LORELIA_DEBRIEF
+                XCTAssertEqual(scene.review?.row.checks.last, .clarification)
+                #endif
+            }
+        }
+    }
+}

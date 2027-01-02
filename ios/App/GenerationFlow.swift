@@ -140,11 +140,9 @@ extension Book {
               screen == .current else { return }
         let opening = story.opening == nil
         let text = draft
-        let preference = narration
-        let acting = self.acting
-        let mismatch = self.mismatch
         let direction = rewrite ? rewriteDirection : opening ? "" : self.direction
         guard (opening || rewrite || validTurn), direction.count <= 500 else { return }
+        let intent = SceneDirection(acting: acting, mismatch: mismatch, narration: narration, instruction: direction)
         rewriting = rewrite
         question = ""
         let kind: GenerationKind = rewrite ? .rewrite : opening ? .opening : .turn
@@ -159,10 +157,6 @@ extension Book {
             if let world = state.world {
                 self.pendingCast = SceneCast(rewrite ? turn.startingWorld() : world)
             }
-            func directed(_ request: Generation) -> Generation {
-                directScene(request: request, acting: acting, mismatch: mismatch,
-                            narration: preference, direction: direction)
-            }
             #if LORELIA_DEBRIEF
             let review = self.debrief?.begin(turn: state.turnCount + (opening || rewrite ? 0 : 1),
                                              model: self.model, rewrite: rewrite)
@@ -171,95 +165,18 @@ extension Book {
                     self.debrief?.finish(review, session: self.vault.session)
                 }
             }
+            let scene = SceneGeneration(book: self, local: local, turn: turn, direction: intent, review: review)
+            #else
+            let scene = SceneGeneration(book: self, local: local, turn: turn, direction: intent)
             #endif
-            @MainActor func ask(_ request: Generation) async throws -> StoryStream {
-                let result = try await self.generate(request, showText: true)
-                #if LORELIA_DEBRIEF
-                review?.receive(request, result)
-                #endif
-                return result
-            }
-            @MainActor func save(_ result: StoryStream) async throws -> StorySnapshot {
-                #if LORELIA_DEBRIEF
-                do {
-                    let snapshot = try await local.finish(turn, stream: result)
-                    review?.check(.saved)
-                    return snapshot
-                } catch let error as StoryError {
-                    switch error {
-                    case .TimelineMismatch: review?.check(.timelineMismatch)
-                    case .InvalidRecord: review?.check(.invalidRecord)
-                    case .InvalidWorld: review?.check(.invalidWorld)
-                    case .Empty: review?.check(.empty)
-                    default: break
-                    }
-                    throw error
-                }
-                #else
-                return try await local.finish(turn, stream: result)
-                #endif
-            }
-            let request = directed(turn.request())
-            var response = try await ask(request)
-            let searched = response.text.trimmed.hasPrefix("【検索】")
-            if searched {
-                let searchMetrics = self.metrics
-                self.generating = true
-                self.stage = "過去の場面と設定を検索中"
-                #if LORELIA_DEBRIEF
-                let found: Generation
-                do {
-                    let lookup = try await local.searchDetails(turn, response: response.text)
-                    review?.search(lookup)
-                    found = lookup.request
-                } catch StoryError.InvalidRecord {
-                    review?.search(nil)
-                    throw StoryError.InvalidRecord
-                }
-                #else
-                let found = try await local.lookup(turn, response: response.text)
-                #endif
-                self.stage = "記録を確かめて続きを生成中"
-                let followUp = directed(found)
-                response = try await ask(followUp)
-                self.metrics = "検索の依頼\n" + searchMetrics + "\n\n検索後の応答\n" + self.metrics
-            }
-            if mismatch == .ask, request.input.count > 1,
-               let clarification = Self.clarification(visibleScene(text: response.text)) {
-                #if LORELIA_DEBRIEF
-                review?.check(.clarification)
-                #endif
-                self.question = clarification
-                return
-            }
-            self.stage = "物語を保存中"
+            let outcome = try await scene.run { try await self.generate($0, showText: true) }
             let saved: StorySnapshot
-            do {
-                saved = try await save(response)
-            } catch StoryError.TimelineMismatch where !searched {
-                // A rejected transaction left the original turn intact. Share
-                // the one follow-up budget with lookup and discard the draft.
-                self.pending = ""
-                self.generating = true
-                self.stage = "作中の時間を確認して再生成中"
-                let priorMetrics = self.metrics
-                var retry = request
-                retry.instructions += "\n作中日時と記録が合わなかったため、検索せず最初から描き直します。予約を時刻順に見直し、末尾atまでの全件だけをhappenedに入れ、別行動の関係者も更新します。応答が必要ならそこで止め、未公開の内容を伏せます。"
-                #if LORELIA_DEBRIEF
-                review?.retry()
-                #endif
-                let corrected = try await ask(retry)
-                self.metrics = "初回の応答\n" + priorMetrics + "\n\n時間を確認した応答\n" + self.metrics
-                if mismatch == .ask, request.input.count > 1,
-                   let clarification = Self.clarification(visibleScene(text: corrected.text)) {
-                    #if LORELIA_DEBRIEF
-                    review?.check(.clarification)
-                    #endif
-                    self.question = clarification
-                    return
-                }
-                self.stage = "物語を保存中"
-                saved = try await save(corrected)
+            switch outcome {
+            case .clarification(let question):
+                self.question = question
+                return
+            case .saved(let snapshot):
+                saved = snapshot
             }
             self.transcript = self.transcript.committing(saved, after: state)
             self.endInput(committed: true)
@@ -269,12 +186,5 @@ extension Book {
             self.idea = ""
             self.request = ""
         }
-    }
-
-    static func clarification(_ text: String) -> String? {
-        let marker = "【確認】"
-        guard text.trimmed.hasPrefix(marker) else { return nil }
-        let question = String(text.trimmed.dropFirst(marker.count)).trimmed
-        return question.isEmpty ? "行動が設定と食い違っています。入力を見直してください。" : question
     }
 }

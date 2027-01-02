@@ -91,7 +91,7 @@ final class StoryHistoryTests: XCTestCase {
         XCTAssertEqual(results.map(\.turn), [1])
         let next = try await local.prepare(state, text: "合図を思い出す")
         XCTAssertFalse(next.request().input[0].content.contains("鐘が三度"))
-        let request = try await local.lookup(next, response: "【検索】[\"鐘\"]")
+        let request = try await local.lookup(next, response: "【検索】[\"鐘\"]").request
         XCTAssertTrue(request.input[0].content.contains("鐘が三度"))
         XCTAssertEqual(request.input.last?.content, "合図を思い出す")
         let check = try await local.load()
