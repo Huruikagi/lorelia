@@ -14,6 +14,10 @@ struct StoryPanel: View {
                 case .preferences: PerformanceSettings(book: book)
                 case .display: DisplaySettings()
                 case .diagnostics: GenerationDiagnostics(trace: book.lastTrace)
+                #if LORELIA_DEBRIEF
+                case .debrief:
+                    if let center = book.debrief { DebriefSettings(book: book, center: center) }
+                #endif
                 case .performance: PerformanceEditor(book: book)
                 case .advance:
                     if let clock = book.story?.world?.timeline { TimeAdvance(book: book, clock: clock) }

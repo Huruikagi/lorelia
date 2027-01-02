@@ -119,6 +119,9 @@ struct Reader: View {
             if book.local != nil {
                 Button("本編の分量と語り口", systemImage: "text.alignleft") { book.panel = .narration }
                 Button("直近の生成状況", systemImage: "chart.bar") { book.panel = .diagnostics }
+                #if LORELIA_DEBRIEF
+                Button("開発者設定", systemImage: "wrench.and.screwdriver") { book.panel = .debrief }
+                #endif
             }
             Button("演技の設定", systemImage: "theatermasks") { book.panel = .preferences }
             if !book.choices.isEmpty {

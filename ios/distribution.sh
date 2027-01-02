@@ -1,5 +1,7 @@
 #!/bin/bash
 # Shared by the GitHub runner and the Mac. Neither function changes the keychain search list.
+# Both callers export internal-only TestFlight IPAs. Keep this out of normal builds.
+export LORELIA_FEATURES=LORELIA_DEBRIEF
 bundle=com.huruikagi.lorelia
 
 read_profile() {
@@ -24,6 +26,7 @@ PY
 export_internal_ipa() {
     xcodebuild -quiet -project Lorelia.xcodeproj -scheme Lorelia -configuration Release \
       -destination 'generic/platform=iOS' -archivePath "$work/Lorelia.xcarchive" \
+      "LORELIA_FEATURES=${LORELIA_FEATURES:-}" \
       CURRENT_PROJECT_VERSION="$build" DEVELOPMENT_TEAM="$team" CODE_SIGN_STYLE=Manual \
       CODE_SIGN_IDENTITY="Apple Distribution" PROVISIONING_PROFILE_SPECIFIER="$uuid" archive
     python3 - "$work/options.plist" "$team" "$bundle" "$uuid" <<'PY'

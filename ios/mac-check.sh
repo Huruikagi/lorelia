@@ -26,7 +26,7 @@ fi
 
 cd ios
 bash prepare.sh
-common=(-project Lorelia.xcodeproj -scheme Lorelia -derivedDataPath DerivedData)
+common=(-project Lorelia.xcodeproj -scheme Lorelia -derivedDataPath DerivedData "LORELIA_FEATURES=${LORELIA_FEATURES:-}")
 sim=("${common[@]}" -destination "platform=iOS Simulator,id=$device")
 xcodebuild -quiet "${sim[@]}" build-for-testing
 xcrun simctl bootstatus "$device" -b

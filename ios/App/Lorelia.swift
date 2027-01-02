@@ -72,13 +72,26 @@ final class Book: ObservableObject {
     enum Screen { case current, newWorld, settings }
     enum Panel: String, Identifiable {
         case library, saves, preferences, narration, display, suggestions, diagnostics, performance, rewrite, advance
+        #if LORELIA_DEBRIEF
+        case debrief
+        #endif
         var id: String { rawValue }
     }
     var creating: Bool { story?.world == nil || screen == .newWorld }
     var reading: Bool { screen == .current && story?.opening != nil }
     var unsaved: Bool { !creating && editor != story?.world }
     @Published private(set) var story: StorySnapshot?
+    #if LORELIA_DEBRIEF
+    private(set) var debrief: DebriefCenter?
+    var local: LocalStory? {
+        didSet {
+            debrief?.cancel()
+            debrief = local.map { DebriefCenter(account: $0.accountKey, defaults: defaults) }
+        }
+    }
+    #else
     var local: LocalStory?
+    #endif
     @Published var pending = ""
     var pendingCast = SceneCast()
     var pendingDialogue: Dialogue {
@@ -87,7 +100,13 @@ final class Book: ObservableObject {
     @Published var transcript = TranscriptLinks()
     @Published var metrics = ""
     @Published var welcome = false
-    @Published var consent = false
+    @Published var consent = false {
+        didSet {
+            #if LORELIA_DEBRIEF
+            if !consent { debrief?.cancel() }
+            #endif
+        }
+    }
     @Published var generating = false
     private var job: Task<Void, Never>?
     private let browser = Browser()

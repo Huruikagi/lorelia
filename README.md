@@ -12,6 +12,8 @@ iPhoneから直接ChatGPTに接続し、日本語の物語を生成します。�
 - 同意して生成を実行すると、世界づくりでは入力や編集中の設定、本編や候補の生成では現在の設定・会話の原文や要約・演技指示と今回の入力をOpenAIへ送ります。各生成にはChatGPTの利用枠を使い、利用設定によってはクレジットが消費されます。
 - [Sign in with ChatGPT の認可手順](https://developers.openai.com/siwc/token-sharing-open-source/sign-in)と[プラン利用時の生成仕様](https://developers.openai.com/siwc/token-sharing-open-source/preview-limitations)を参照しています。
 
+内部TestFlight版では「…」→「開発者設定」で[AIデブリーフィング](ios/TESTFLIGHT.md)を選べます。初期値は無効です。診断を実行すると、非公開記録を含む本編の資料・応答などをOpenAIへもう一度送り、追加の利用枠を使います。
+
 ## 0.22.0 での遊び方
 
 1. 遊びたい世界や役を一言で書くか、「北門の夜」「夜空を渡る列車」「海辺の古書店」から選び、必要に応じて書き換えます。作り込みを「手軽に」「じっくり」「とことん」から選び、「世界を作る」でAIが設定案を作り、端末に保存します。

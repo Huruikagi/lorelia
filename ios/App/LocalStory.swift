@@ -124,6 +124,13 @@ actor LocalStory {
         return try database().saveJournal(revision: state.revision, journal: journal)
     }
 
+    #if LORELIA_DEBRIEF
+    func searchDetails(_ turn: PendingTurn, response: String) throws -> LookupResult {
+        try Task.checkCancellation()
+        return try database().lookupResult(pending: turn, response: response)
+    }
+    #endif
+
     func lookup(_ turn: PendingTurn, response: String) throws -> Generation {
         try Task.checkCancellation()
         return try database().lookup(pending: turn, response: response)

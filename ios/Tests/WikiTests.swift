@@ -836,7 +836,12 @@ final class WikiTests: XCTestCase {
         「明日の朝だよ」
         その一言を聞いたとたん、足の裏がじんと痛みだした。ずいぶん歩いたんだな、とリゼは思った。
         """, completed: true))
-        let screens: [(String, AnyView)] = [
+        #if LORELIA_DEBRIEF
+        let developerScreens = [("debrief", AnyView(StoryPanel(book: sideBook, panel: .debrief)))]
+        #else
+        let developerScreens: [(String, AnyView)] = []
+        #endif
+        let screens: [(String, AnyView)] = developerScreens + [
             ("interlude", AnyView(InterludeReader(book: sideBook, revision: sideState.revision, item: item))),
             ("interlude-dark", AnyView(InterludeReader(book: savedBook, revision: savedState.revision, item: savedItem))),
             ("interlude-scene", AnyView(StoryPage(book: sideBook, story: sideState, opening: try XCTUnwrap(sideState.opening))

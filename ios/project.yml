@@ -5,6 +5,7 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
+    SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) $(LORELIA_FEATURES)"
     CURRENT_PROJECT_VERSION: 1
     MARKETING_VERSION: "0.22.0"
     SWIFT_INCLUDE_PATHS: '"$(PROJECT_DIR)/Generated/Headers"'

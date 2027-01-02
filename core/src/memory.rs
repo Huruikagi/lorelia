@@ -9,6 +9,13 @@ use std::{
     sync::Arc,
 };
 
+#[derive(Debug, uniffi::Record)]
+pub struct LookupResult {
+    pub request: Generation,
+    pub scene_hits: u32,
+    pub section_hits: u32,
+}
+
 const RECENT: usize = 6;
 const PAGE_CHARS: usize = 12000;
 
@@ -120,7 +127,7 @@ impl StoryStore {
                 });
             } else {
                 let older = self.current(&state.revision, |db, book| {
-                    past(db, book, cutoff, &terms, true)
+                    past(db, book, cutoff, &terms, true).map(|(text, _)| text)
                 })?;
                 text.push_str(&older);
             }
@@ -221,6 +228,14 @@ impl StoryStore {
     // The model may request one read-only lookup. Use the pending pre-turn
     // world and its upper ordinal, including when replacing the latest reply.
     pub fn lookup(&self, pending: Arc<PendingTurn>, response: String) -> Result<Generation> {
+        Ok(self.lookup_result(pending, response)?.request)
+    }
+
+    pub fn lookup_result(
+        &self,
+        pending: Arc<PendingTurn>,
+        response: String,
+    ) -> Result<LookupResult> {
         let last = pending.prior.ok_or(StoryError::InvalidRecord)?;
         let query = response
             .trim()
@@ -237,8 +252,8 @@ impl StoryStore {
             return Err(StoryError::InvalidRecord);
         }
         let terms: Vec<_> = terms.into_iter().map(|t| t.trim().to_string()).collect();
-        let found = self.current(&pending.revision, |db, book| {
-            let mut found = past(db, book, last, &terms, false)?;
+        let (found, scene_hits) = self.current(&pending.revision, |db, book| {
+            let (mut found, count) = past(db, book, last, &terms, false)?;
             let focus = terms.join("\n");
             found.push_str(&crate::people::context(
                 db,
@@ -249,7 +264,7 @@ impl StoryStore {
                 true,
             )?);
             found.push_str(&crate::secrets::context(db, book, last, &focus, true)?);
-            Ok(found)
+            Ok((found, count))
         })?;
         let mut request = pending.request();
         request.instructions = request.instructions.replace(
@@ -257,11 +272,16 @@ impl StoryStore {
             "\n検索済みです。これ以上検索せず、原文に基づいて応答してください。\n",
         );
         let hits = wiki_hits(&pending.base, &terms);
+        let section_hits = hits.len() as u32;
         let data = serde_json::to_string(&(terms, hits)).map_err(|_| StoryError::Storage)?;
         request.input[0].content.push_str(&format!(
             "\n追加検索（検索語、設定の該当箇所）\n{data}{found}"
         ));
-        Ok(request)
+        Ok(LookupResult {
+            request,
+            scene_hits,
+            section_hits,
+        })
     }
 }
 
@@ -499,7 +519,7 @@ fn past(
     last: u32,
     terms: &[String],
     summaries: bool,
-) -> Result<String> {
+) -> Result<(String, u32)> {
     let mut out = String::new();
     if summaries {
         let mut q=db.prepare("SELECT ordinal,recap FROM turns t JOIN scenes s ON t.scene=s.id WHERE t.book=?1 AND ordinal BETWEEN ?2 AND ?3 ORDER BY ordinal")?;
@@ -512,7 +532,7 @@ fn past(
         out.push_str(&serde_json::to_string(&brief).map_err(|_| StoryError::Storage)?);
     }
     if terms.is_empty() {
-        return Ok(out);
+        return Ok((out, 0));
     }
     // Keep only the best few matches while scanning. Short Japanese names
     // and two-character place names must work without a tokenizer.
@@ -534,7 +554,7 @@ fn past(
     }
     if best.is_empty() {
         out.push_str("\n該当する過去の原文は見つかりません。");
-        return Ok(out);
+        return Ok((out, 0));
     }
     let mut ordinals = BTreeSet::new();
     for (_, n) in &best {
@@ -552,5 +572,6 @@ fn past(
         "\n関連場面と前後の原文（turnはターン番号、0は冒頭。長文の省略は…、recapは要約）\n",
     );
     out.push_str(&serde_json::to_string(&scenes).map_err(|_| StoryError::Storage)?);
-    Ok(out)
+    // Count matched scenes delivered, excluding adjacent context.
+    Ok((out, best.len() as u32))
 }

@@ -77,6 +77,9 @@ struct StoryStream {
     var first: Double?
     var completed = false
     var tokens: String = "未提供"
+    #if LORELIA_DEBRIEF
+    var usage = TokenCounts()
+    #endif
 
     @discardableResult
     mutating func consume(_ data: String, seconds: Double) throws -> String? {
@@ -94,7 +97,12 @@ struct StoryStream {
                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             else { throw Failure("完了した本文を取得できません。") }
             if let usage = res["usage"] as? [String: Any], let input = usage["input_tokens"] as? Int,
-               let output = usage["output_tokens"] as? Int { tokens = "入力 \(input) ／ 出力 \(output) tokens" }
+               let output = usage["output_tokens"] as? Int {
+                tokens = "入力 \(input) ／ 出力 \(output) tokens"
+                #if LORELIA_DEBRIEF
+                self.usage = TokenCounts(input: input, output: output)
+                #endif
+            }
             completed = true
         case "error", "response.failed", "response.incomplete", "response.refusal.done":
             throw Failure("物語の生成が完了しませんでした。")

@@ -5,6 +5,7 @@ param(
     [ValidateSet('check','preflight','sign','validate','upload','status','distribute')]
     [string]$Action = 'check',
     [switch]$Committed,
+    [switch]$Debrief,
     [ValidatePattern('^[0-9]+\.[0-9]+\.[0-9]+\z')][string]$Version,
     [ValidateRange(1,2147483647)][int]$Build
 )
@@ -59,6 +60,8 @@ try {
     $task = if ($Action -eq 'check') { 'bash ios/mac-check.sh' }
             elseif ($Action -eq 'preflight') { 'bash ios/mac-release.sh preflight' }
             else { "bash ios/mac-release.sh $Action $Version $Build" }
+    $feature = if ($Debrief) { 'LORELIA_DEBRIEF' } else { '' }
+    $task = "env LORELIA_FEATURES=$feature $task"
     $command = @'
 set -eu
 umask 077

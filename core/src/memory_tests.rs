@@ -193,8 +193,10 @@ fn recent_boundary_history_and_optional_search() {
     assert!(!input[0].content.contains("鐘を三度"));
     assert_eq!(input[1].content, "声をかける70");
     let lookup = db
-        .lookup(req.clone(), r#"【検索】["雨","鐘"]"#.into())
+        .lookup_result(req.clone(), r#"【検索】["雨","鐘"]"#.into())
         .unwrap();
+    assert_eq!(lookup.scene_hits, 1);
+    let lookup = lookup.request;
     for fragment in [
         "本文第1話",
         "雨なら鐘を三度鳴らす",
@@ -206,8 +208,10 @@ fn recent_boundary_history_and_optional_search() {
     assert!(!lookup.instructions.contains("【検索】"));
     assert_eq!(lookup.input.last(), input.last());
     let missing = db
-        .lookup(req.clone(), r#"【検索】["存在しない言葉"]"#.into())
+        .lookup_result(req.clone(), r#"【検索】["存在しない言葉"]"#.into())
         .unwrap();
+    assert_eq!((missing.scene_hits, missing.section_hits), (0, 0));
+    let missing = missing.request;
     assert!(missing.input[0].content.contains("見つかりません"));
     assert!(missing.instructions.contains("断定しません"));
     for invalid in [
