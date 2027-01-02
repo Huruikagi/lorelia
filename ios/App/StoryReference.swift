@@ -106,15 +106,15 @@ extension LocalStory {
         var result = TranscriptLinks(revision: story.revision)
         let skipped = Int(story.turnCount) - story.messages.count / 2
         // The next turn's input freezes any edits made on the latest line.
-        var roster = story.world?.mobs
+        var roster = story.world
         for i in stride(from: story.messages.count - 2, through: 0, by: -2) {
             await Task.yield()
             try Task.checkCancellation()
             let turn = UInt32(skipped + i / 2 + 1)
             let frame = try archive(story, turn: turn)
             let world = frame.after
-            let cast = SceneCast(world, mobs: roster, turn: turn)
-            roster = frame.before.mobs
+            let cast = SceneCast(world, roster: roster, turn: turn)
+            roster = frame.before
             for j in i...(i+1) {
                 result.casts[j] = cast
                 if terms {
@@ -124,7 +124,7 @@ extension LocalStory {
         }
         if skipped == 0, let opening = story.opening {
             let world = try archive(story, turn: 0).after
-            result.casts[-1] = SceneCast(world, mobs: roster, turn: 0)
+            result.casts[-1] = SceneCast(world, roster: roster, turn: 0)
             if terms { result.lines[-1] = TranscriptLinks.annotate(opening, pages: world.pages, turn: 0) }
         }
         return result
@@ -132,9 +132,9 @@ extension LocalStory {
 
     func sceneCast(_ story: StorySnapshot, turn: UInt32) throws -> SceneCast {
         let world = try archive(story, turn: turn).after
-        var roster = story.world?.mobs
-        if turn < story.turnCount { roster = try archive(story, turn: turn + 1).before.mobs }
-        return SceneCast(world, mobs: roster, turn: turn)
+        var roster = story.world
+        if turn < story.turnCount { roster = try archive(story, turn: turn + 1).before }
+        return SceneCast(world, roster: roster, turn: turn)
     }
 }
 

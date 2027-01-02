@@ -322,6 +322,7 @@ fn relevant_wiki_beats_large_unrelated_pages() {
             title: format!("宿屋{i}号"),
             category: "場所".into(),
             avatar: vec![],
+            short_name: String::new(),
             photo: None,
             sections: vec![WikiSection {
                 heading: "地図".into(),

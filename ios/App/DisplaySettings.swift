@@ -32,26 +32,28 @@ struct DialoguePreview: View {
     private static let cast: SceneCast = {
         var cast = SceneCast()
         let presets = avatarPresets()
-        cast.names["ミナ"] = presets[5]
+        cast.names["ミナ・レイン"] = presets[5]
+        cast.shortNames["ミナ・レイン"] = "ミナ"
+        cast.playerName = "ルカ"
         cast.player = presets[0]
         return cast
     }()
-    private static let pages = ["ミナ", "北門", "白銀騎士団"].map {
-        WikiPage(id: $0, title: $0, category: "見本", avatar: [], photo: nil, sections: [])
+    private static let pages = ["ミナ・レイン", "北門", "白銀騎士団"].map {
+        WikiPage(id: $0, title: $0, category: "見本", shortName: "", avatar: [], photo: nil, sections: [])
     }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Label("プレビュー", systemImage: "text.book.closed")
                 .font(.caption.bold()).foregroundStyle(Color.pine)
-            Dialogue(text: TranscriptLinks.annotate("ミナ：「北門で白銀騎士団が待ってるよ」\n遠くで鐘が鳴った。",
+            Dialogue(text: TranscriptLinks.annotate("ミナ・レイン：「北門で白銀騎士団が待ってるよ」\n遠くで鐘が鳴った。",
                                                       pages: Self.pages, turn: 0), cast: Self.cast)
             Dialogue(text: TranscriptLinks.annotate("「北門だね」\n私はそっと扉を開けた。",
                                                       pages: Self.pages, turn: 0), cast: Self.cast, player: true)
         }
         .environment(\.openURL, OpenURLAction { _ in .discarded })
         .padding(16)
-        .background(Color.surface, in: RoundedRectangle(cornerRadius: 18))
+        .overlay(RoundedRectangle(cornerRadius: 18).stroke(.secondary.opacity(0.25)))
     }
 }
 
@@ -141,6 +143,7 @@ enum DisplayKey {
     static let portraitSize = "display.portraitSize"
     static let playerPortrait = "display.playerPortrait"
     static let speakerNames = "display.speakerNames"
+    static let speakerPosition = "display.speakerPosition"
     static let subtleLinks = "display.subtleLinks"
 }
 
@@ -160,6 +163,18 @@ enum PortraitSize: String, CaseIterable {
         case .small: 32
         case .standard: 40
         case .large: 52
+        }
+    }
+}
+
+enum SpeakerPosition: String, CaseIterable {
+    case hidden, inline, below
+
+    var title: String {
+        switch self {
+        case .hidden: "非表示"
+        case .inline: "台詞の前"
+        case .below: "アイコンの下"
         }
     }
 }
@@ -186,7 +201,14 @@ struct DialoguePreferences: DynamicProperty {
     @AppStorage(DisplayKey.portraits) var portraits = true
     @AppStorage(DisplayKey.portraitSize) var size = PortraitSize.standard
     @AppStorage(DisplayKey.playerPortrait) var player = false
-    @AppStorage(DisplayKey.speakerNames) var names = false
+    @AppStorage(DisplayKey.speakerNames) private var legacyInline: Bool?
+    @AppStorage(DisplayKey.speakerPosition) private var position: SpeakerPosition?
+
+    var names: SpeakerPosition {
+        get { position ?? legacyInline.map { $0 ? .inline : .hidden } ?? .below }
+        nonmutating set { position = newValue }
+    }
+
     // Retain the old enable switch so existing "off" preferences still work.
     @AppStorage(DisplayKey.terms) var terms = true
     @AppStorage(DisplayKey.subtleLinks) var subtle = true
@@ -199,12 +221,12 @@ struct DialoguePreferences: DynamicProperty {
         }
     }
 
-    var isDefault: Bool { portraits && !player && !names && size == .standard && style == .subtle }
+    var isDefault: Bool { portraits && !player && names == .below && size == .standard && style == .subtle }
 
     func reset() {
         portraits = true
         player = false
-        names = false
+        names = .below
         size = .standard
         style = .subtle
     }
@@ -231,7 +253,10 @@ extension View {
 
 struct StoryText: View {
     let text: AttributedString
-    var player = false
+    enum Style { case prose, player, speech }
+    let style: Style
+    private var player: Bool { style == .player }
+
     @Environment(\.storyType) private var type
     @ScaledMetric(relativeTo: .body) private var bodySize: CGFloat = 17
     @ScaledMetric(relativeTo: .callout) private var playerSize: CGFloat = 16
@@ -241,8 +266,28 @@ struct StoryText: View {
     }
 
     init(_ text: AttributedString, player: Bool = false) {
+        self.init(text, style: player ? .player : .prose)
+    }
+
+    init(_ text: AttributedString, style: Style) {
         self.text = text
-        self.player = player
+        self.style = style
+    }
+
+    private var inset: EdgeInsets {
+        switch style {
+        case .prose: EdgeInsets()
+        case .player: EdgeInsets(top: 14, leading: 14, bottom: 14, trailing: 14)
+        case .speech: EdgeInsets(top: 12, leading: 6, bottom: 12, trailing: 12)
+        }
+    }
+
+    private var backgroundColor: Color {
+        switch style {
+        case .prose: .clear
+        case .player: .reply
+        case .speech: .surface
+        }
     }
 
     private var font: Font {
@@ -253,11 +298,11 @@ struct StoryText: View {
     var body: some View {
         Text(text)
             .font(font)
-            .lineSpacing(player ? max(0, type.gap.points - 6) : type.gap.points)
+            .lineSpacing(max(0, type.gap.points - (player ? 6 : style == .speech ? 1 : 0)))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
-            .padding(player ? 14 : 0)
-            .background(player ? Color.reply : Color.clear, in: RoundedRectangle(cornerRadius: 14))
+            .padding(inset)
+            .background(backgroundColor, in: RoundedRectangle(cornerRadius: 14))
             .frame(maxWidth: .infinity, alignment: player ? .trailing : .leading)
     }
 }
@@ -287,7 +332,12 @@ struct DisplaySettings: View {
                 if dialogue.portraits {
                     control("アイコンの大きさ", choices: PortraitSize.allCases, selection: dialogue.$size, title: \.title)
                     Toggle("自分の発言に主人公のアイコンを表示", isOn: dialogue.$player)
-                    Toggle("アイコンの横に話者名を表示", isOn: dialogue.$names)
+                    control("話者名", choices: SpeakerPosition.allCases,
+                            selection: Binding(get: { dialogue.names }, set: { dialogue.names = $0 }), title: \.title)
+                    if dialogue.names == .below {
+                        Text("アイコンの下には人物ページの短縮名を表示します。空欄のときはページ名、モブは登録名を使います。")
+                            .font(.footnote).foregroundStyle(.secondary)
+                    }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     control("本編の用語リンク", choices: TermStyle.allCases,

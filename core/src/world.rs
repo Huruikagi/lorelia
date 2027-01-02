@@ -45,10 +45,11 @@ impl World {
     }
 
     pub(crate) fn context(&self) -> Result<String> {
-        // Portrait edits are cosmetic and should not steer subsequent prose.
+        // Portraits and their captions should not steer subsequent prose.
         let mut view = self.clone();
         view.mobs.clear();
         for page in &mut view.pages {
+            page.short_name.clear();
             page.avatar.clear();
             page.photo = None;
         }
@@ -101,6 +102,9 @@ pub fn plan_world(
         return Err(StoryError::Empty);
     }
     let mut instructions = guide() + &super::avatar::guide();
+    instructions.push_str(r#"
+新規の人物ページには主人公も含め、titleとは別にアイコン下の表示用に "short_name":"リゼ" のような短縮名を付けてください。設定に合う愛称や呼び名を優先し、目安は2〜4文字。短い名前はそのままで構いません。未公開の正体は含めません。playerや[[リンク]]には正式なtitleを使います。人物以外には不要です。
+"#);
     let text = if let Some(world) = current {
         instructions.push_str(r#"変更部分だけを {"title":"題名","setting":"舞台とルール","situation":"最初の状況","pages":[]} の形式で返してください。変更しないキーは省略できます。pagesには変更するページだけを、全見出しを維持して収録してください。既存ページには入力と同じidを必ず付け、新規ページのみidを省略します。役の交代とページ削除は行いません。"#);
         format!("現在の設定\n{}\n修正の希望\n{idea}", world.context()?)
@@ -160,8 +164,10 @@ fn reconcile(page: &mut WikiPage, old: Option<&WikiPage>) {
         .filter(|p| p.category == PERSON && page.category == PERSON)
         .and_then(|p| p.photo.clone());
     if page.category != PERSON {
+        page.short_name.clear();
         page.avatar.clear();
     } else if let Some(prior) = old.filter(|p| p.category == PERSON) {
+        page.short_name.clone_from(&prior.short_name);
         page.avatar.clone_from(&prior.avatar);
     } else if page.avatar.is_empty() {
         page.avatar = super::default_avatar(page.id.clone());

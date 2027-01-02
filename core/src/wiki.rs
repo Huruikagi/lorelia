@@ -10,6 +10,13 @@ pub struct WikiPage {
     pub id: String,
     pub title: String,
     pub category: String,
+    // Only a display caption. Title and id remain the keys for all story logic.
+    #[serde(
+        default,
+        skip_serializing_if = "String::is_empty",
+        deserialize_with = "caption"
+    )]
+    pub short_name: String,
     #[serde(
         default,
         skip_serializing_if = "Vec::is_empty",
@@ -74,12 +81,34 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-')
 }
 
+fn valid_caption(text: &str) -> bool {
+    text.trim() == text
+        && text.chars().count() <= 80
+        && !text.chars().any(char::is_control)
+        && !text.contains(['\u{2028}', '\u{2029}'])
+}
+
+// Treat a malformed optional model suggestion as an absent caption.
+fn caption<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> std::result::Result<String, D::Error> {
+    let value = serde_json::Value::deserialize(deserializer)?;
+    Ok(value
+        .as_str()
+        .map(str::trim)
+        .filter(|s| valid_caption(s))
+        .unwrap_or_default()
+        .to_owned())
+}
+
 impl WikiPage {
     pub(crate) fn validate(&self) -> Result<()> {
         if !valid_id(&self.id)
             || !valid(&self.title, 80)
             || self.title.contains(['[', ']', '\r', '\n'])
             || !valid(&self.category, 32)
+            || (!self.short_name.is_empty()
+                && (self.category != PERSON || !valid_caption(&self.short_name)))
             || (!self.avatar.is_empty()
                 && (self.category != PERSON || !crate::avatar::valid(&self.avatar)))
             || self

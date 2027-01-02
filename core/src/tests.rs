@@ -145,6 +145,7 @@ fn world() -> World {
                 title: title.into(),
                 category: PERSON.into(),
                 avatar: vec![],
+                short_name: String::new(),
                 photo: None,
                 sections: vec![WikiSection {
                     heading: "来歴".into(),
@@ -629,6 +630,45 @@ fn older_libraries_reset_once() {
             .unwrap();
         assert_eq!(open(&dir).snapshot().unwrap(), draft);
     }
+}
+
+#[test]
+fn portrait_captions_are_optional_local_and_preserved_by_revisions() {
+    let plan = plan_world("港".into(), None, Detail::Quick, EraMode::Automatic).unwrap();
+    assert!(plan.instructions.contains("short_name"));
+    let mut json = serde_json::to_value(world()).unwrap();
+    json["pages"][0]["short_name"] = " ルカ ".into();
+    json["pages"][1]["short_name"] = "無効\nな名前".into();
+    let mut w = parse_world(json.to_string()).unwrap();
+    assert_eq!(w.pages[0].short_name, "ルカ");
+    assert!(w.pages[1].short_name.is_empty());
+    let mut proposed = w.pages[0].clone();
+    let id = proposed.id.clone();
+    proposed.short_name = "別名".into();
+    let response = serde_json::to_string(&proposed).unwrap();
+    for caption in ["手動の愛称", ""] {
+        w.pages[0].short_name = caption.into();
+        assert_eq!(World::decode(w.encode().unwrap()).unwrap(), w);
+        let input = plan_page(w.clone(), id.clone(), "追記".into()).unwrap();
+        assert!(input.input[0].content.contains("見習い"));
+        assert!(!input.input[0].content.contains("手動の愛称"));
+        assert!(!input.input[0].content.contains("short_name"));
+        assert_eq!(
+            parse_page(response.clone(), w.clone(), id.clone()).unwrap(),
+            w.pages[0]
+        );
+        let patch = format!(r#"{{"pages":[{response}]}}"#);
+        assert_eq!(parse_revision(patch, w.clone()).unwrap(), w);
+    }
+    json["pages"][1]["category"] = "場所".into();
+    json["pages"][1]["short_name"] = "港".into();
+    assert!(
+        parse_world(json.to_string()).unwrap().pages[1]
+            .short_name
+            .is_empty()
+    );
+    proposed.short_name = "名".repeat(81);
+    assert!(!valid_page(proposed));
 }
 
 #[test]

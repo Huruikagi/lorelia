@@ -36,6 +36,26 @@ final class WikiTests: XCTestCase {
         XCTAssertEqual(cast.speaker("ルカ「僕だ」"), presets[1])
     }
 
+    func testSharedCaptionsNeverIdentifySpeakers() throws {
+        var world = try sample()
+        world.pages[0].shortName = "ミー"
+        var guest = world.pages[0]
+        guest.id = "mia"
+        guest.title = "ミア"
+        world.replacePage(guest)
+        let cast = SceneCast(world, turn: 2)
+        XCTAssertEqual(cast.shortNames, ["ミナ": "ミー", "ミア": "ミー"])
+        XCTAssertNil(cast.speaker("ミー「どっち？」"))
+        let lines = "ミナ：「ミア！」\nミア「ミナ、こっち"
+        let blocks = cast.blocks(AttributedString(lines), hideNames: true, streaming: true)
+        XCTAssertEqual(blocks.compactMap { $0.speakerLink?.lastPathComponent }, [world.player, guest.id])
+        XCTAssertEqual(blocks.map { String($0.text.characters) }, ["「ミア！」", "「ミナ、こっち"])
+        var later = world
+        later.pages[0].title = "別人"
+        later.pages[0].shortName = "秘密"
+        XCTAssertEqual(SceneCast(world, roster: later).playerShortName, "ミー")
+    }
+
     func testPortraitLinksAreIndependentOfNameVisibilityAndTextLinks() throws {
         var world = try sample()
         let raw = "  ミナ ： 「北門へ急いで、ミナ！」\nミナ:「走って」\nミナが走る。\n旅人「誰？」"
@@ -138,7 +158,6 @@ final class WikiTests: XCTestCase {
         let suite = "portrait-layout-" + UUID().uuidString
         let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
         defer { defaults.removePersistentDomain(forName: suite) }
-        defaults.set(false, forKey: DisplayKey.speakerNames)
         let world = try sample()
         let cast = SceneCast(world)
         let line = "ミナ「はい」"
@@ -156,10 +175,34 @@ final class WikiTests: XCTestCase {
                 return UIHostingController(rootView: row)
                     .sizeThatFits(in: CGSize(width: 335, height: 667))
             }
-            let plain = rowSize(AttributedString(line), cast)
-            XCTAssertGreaterThanOrEqual(plain.height, size.points)
-            XCTAssertEqual(rowSize(linked, linkedCast), plain, size.rawValue)
-            XCTAssertEqual(rowSize(AttributedString(line), editable), plain, size.rawValue)
+            defaults.removeObject(forKey: DisplayKey.speakerPosition)
+            defaults.removeObject(forKey: DisplayKey.speakerNames)
+            let initial = rowSize(AttributedString(line), cast)
+            for position in SpeakerPosition.allCases {
+                defaults.set(position.rawValue, forKey: DisplayKey.speakerPosition)
+                let plain = rowSize(AttributedString(line), cast)
+                XCTAssertGreaterThanOrEqual(plain.height, size.points)
+                XCTAssertEqual(rowSize(linked, linkedCast), plain, size.rawValue)
+                XCTAssertEqual(rowSize(AttributedString(line), editable), plain, size.rawValue)
+                if position == .below {
+                    XCTAssertEqual(initial, plain)
+                    var long = linkedCast
+                    long.shortNames["ミナ"] = "エリザベート・フォン・ローゼン"
+                    XCTAssertEqual(rowSize(linked, long), plain)
+                } else if position == .hidden {
+                    XCTAssertLessThan(plain.height, initial.height)
+                }
+            }
+            for legacy in [true, false] {
+                defaults.removeObject(forKey: DisplayKey.speakerPosition)
+                defaults.set(legacy, forKey: DisplayKey.speakerNames)
+                let old = rowSize(linked, linkedCast)
+                let expected: SpeakerPosition = legacy ? .inline : .hidden
+                defaults.set(expected.rawValue, forKey: DisplayKey.speakerPosition)
+                XCTAssertEqual(rowSize(linked, linkedCast), old)
+                defaults.set(SpeakerPosition.below.rawValue, forKey: DisplayKey.speakerPosition)
+                XCTAssertEqual(rowSize(linked, linkedCast), initial)
+            }
         }
     }
 
@@ -170,6 +213,7 @@ final class WikiTests: XCTestCase {
         let initial = try await longStory(db, turns: 0)
         var world = try XCTUnwrap(initial.world)
         let old = world.pages[0].portraitParts
+        world.pages[0].shortName = "みーちゃん"
         world.pages[0].avatar = old
         world.pages[0].avatar[6] = (old[6] + 1) % 10
         let cheeks = try XCTUnwrap(avatarSlots().firstIndex { $0.name == "頬" })
@@ -185,6 +229,12 @@ final class WikiTests: XCTestCase {
         let history = try await reopened.sceneCast(state, turn: 0)
         XCTAssertEqual(history.speakerLinks["ミナ"]?.path, "/0/" + world.player)
         XCTAssertEqual(history.playerLink, links.casts[-1]?.playerLink)
+        XCTAssertEqual(links.casts[-1]?.playerShortName, "みーちゃん")
+        XCTAssertEqual(history.shortNames["ミナ"], "みーちゃん")
+        world.pages[0].shortName = ""
+        let cleared = try await reopened.save(state, world: world)
+        let refreshed = try await reopened.sceneCast(cleared, turn: 0)
+        XCTAssertNil(refreshed.shortNames["ミナ"])
         let data = try XCTUnwrap(avatarPng(parts: old, size: 120))
         XCTAssertEqual(UIImage(data: data)?.size.width, 120)
     }
@@ -301,7 +351,7 @@ final class WikiTests: XCTestCase {
     private func friendship(_ local: LocalStory) async throws -> StorySnapshot {
         var world = try sample()
         let id = UUID().uuidString
-        world.replacePage(WikiPage(id: id, title: "リゼ", category: "人物", avatar: avatarPresets()[5],
+        world.replacePage(WikiPage(id: id, title: "リゼ", category: "人物", shortName: "", avatar: avatarPresets()[5],
                                     photo: nil, sections: [
                                         WikiSection(heading: "基本情報", body: "王都の北門を守る衛兵。", links: []),
                                         WikiSection(heading: "人柄", body: "ぶっきらぼうだが、子どもには甘い。", links: [])
@@ -748,7 +798,7 @@ final class WikiTests: XCTestCase {
         // The first and last speakers have no text link on their names.
         var exchangeWorld = world
         exchangeWorld.pages[0].avatar = avatarPresets()[0]
-        exchangeWorld.replacePage(WikiPage(id: "luka", title: "ルカ", category: "人物",
+        exchangeWorld.replacePage(WikiPage(id: "luka", title: "ルカ", category: "人物", shortName: "",
                                            avatar: avatarPresets()[1], photo: nil, sections: []))
         let exchanges = TranscriptLinks.annotate(
             "ミナは門を指さした。\nミナ「北門で会える？」\nルカ「日暮れに行くよ」\nミナ「待ってるね」",
@@ -758,6 +808,15 @@ final class WikiTests: XCTestCase {
                        [world.player, "luka", world.player])
         let alignment = Dialogue(text: exchanges, cast: exchangeCast)
             .padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
+        var speakers = SceneCast()
+        let fullName = "エリザベート・フォン・ローゼン"
+        speakers.names = [fullName: avatarPresets()[2], "カイ": avatarPresets()[4]]
+        speakers.shortNames[fullName] = "リゼ"
+        let passage = VStack(alignment: .leading, spacing: 18) {
+            Dialogue(text: AttributedString("鐘が三度鳴った。宿の扉が開き、潮の匂いがふわりと流れ込んだ。\n\(fullName)「ただいま！」\nカイ「ずいぶん遅かったな」"), cast: speakers)
+            Dialogue(text: AttributedString("「それで、船員には会えた？」"), cast: speakers, player: true)
+            Dialogue(text: AttributedString("リゼはうなずき、濡れた地図を広げた。\n\(fullName)「明日の朝、船を出すって。でもね、行き先を聞いたら、急に声をひそめて、この島を指さしたの」"), cast: speakers)
+        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.paper).readingAppearance()
         let mobDB = LocalStory(subject: "mob-preview", root: root)
         let mobEmpty = try await mobDB.load()
         let mobSaved = try await mobDB.save(mobEmpty, world: sample())
@@ -859,6 +918,9 @@ final class WikiTests: XCTestCase {
             ("moments-dark", AnyView(historyList)),
             ("moment-scene", AnyView(NavigationStack { SharedScene(history: walk, turn: 2) }.readingAppearance())),
             ("default", AnyView(preview)),
+            ("speaker", AnyView(passage)),
+            ("speaker-dark", AnyView(passage)),
+            ("speaker-large-dark", AnyView(passage)),
             ("narration", AnyView(StoryPanel(book: book, panel: .narration))),
             ("narration-dark", AnyView(StoryPanel(book: journalBook, panel: .narration))),
             ("alignment-dark", AnyView(alignment)),
@@ -919,8 +981,15 @@ final class WikiTests: XCTestCase {
             }
             if name == "alignment-dark" { defaults.set(PortraitSize.small.rawValue, forKey: DisplayKey.portraitSize) }
             defaults.set((dark ? ReadingTheme.dark : .light).rawValue, forKey: DisplayKey.theme)
-            defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
-            defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
+            if name.hasPrefix("speaker") {
+                let large = name.contains("large")
+                defaults.set((large ? PortraitSize.large : .standard).rawValue, forKey: DisplayKey.portraitSize)
+                defaults.set((large ? ReadingSize.large : .standard).rawValue, forKey: DisplayKey.size)
+                defaults.set(ReadingGap.standard.rawValue, forKey: DisplayKey.gap)
+            } else {
+                defaults.set((dark ? ReadingSize.extra : .standard).rawValue, forKey: DisplayKey.size)
+                defaults.set((dark ? ReadingGap.wide : .standard).rawValue, forKey: DisplayKey.gap)
+            }
             book.buildingWorld = name == "progress"
             book.generating = book.buildingWorld
             book.detail = .deep
@@ -941,7 +1010,7 @@ final class WikiTests: XCTestCase {
             view.layoutIfNeeded()
             await Task.yield()
             if name.hasPrefix("interlude") || name.hasPrefix("calendar") || ["wait", "date", "advance", "friend", "moments", "moment-scene", "diagnostics", "time", "outgoing", "history", "history-dark", "history-search", "record", "performance", "rewrite"].contains(name) { try await Task.sleep(for: .milliseconds(400)) }
-            if subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
+            if name.hasPrefix("speaker") || subtle || ["standard", "default", "alignment-dark", "journal", "journal-pins"].contains(name) || name.hasSuffix("cheeks") || name.hasPrefix("photo-") || ["mobs", "mob-roster", "goblins", "goblins-dark", "portrait", "dialogue", "index", "article", "editor"].contains(name) {
                 try await Task.sleep(for: .milliseconds(650))
             }
             if name.hasPrefix("narration") || name.hasPrefix("settings") || name.hasPrefix("reading") || dark {

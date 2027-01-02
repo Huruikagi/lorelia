@@ -12,6 +12,7 @@ struct WikiEditor: View {
     @Environment(\.dismiss) private var dismiss
     @State private var title: String
     @State private var category: String
+    @State private var shortName: String
     @State private var avatar: [UInt32]
     @State private var editingAvatar = false
     @State private var importingPhoto = false
@@ -27,6 +28,7 @@ struct WikiEditor: View {
         self.apply = apply
         _title = State(initialValue: page.title)
         _category = State(initialValue: page.category)
+        _shortName = State(initialValue: page.shortName)
         _avatar = State(initialValue: page.avatar)
         _photo = State(initialValue: page.photo)
         _fields = State(initialValue: page.sections.map { SectionDraft(value: $0) })
@@ -34,6 +36,7 @@ struct WikiEditor: View {
 
     private var page: WikiPage {
         WikiPage(id: original.id, title: title.trimmed, category: category.trimmed,
+                 shortName: category.trimmed == "人物" ? shortName.trimmed : "",
                  avatar: category.trimmed == "人物" ? avatar : [],
                  photo: category.trimmed == "人物" ? photo : nil, sections: fields.map(\.value))
     }
@@ -117,6 +120,21 @@ struct WikiEditor: View {
                     }
                 }
                 TextField("ページ名", text: $title)
+                if category.trimmed == "人物" {
+                    VStack(alignment: .leading, spacing: 6) {
+                        LabeledContent("短縮名") {
+                            TextField("空欄ならページ名を表示", text: $shortName)
+                                .multilineTextAlignment(.trailing)
+                        }
+                        if page.shortName.unicodeScalars.count > 80 {
+                            Text("短縮名は80文字以内で入力してください。")
+                                .font(.footnote).foregroundStyle(Color.warningText)
+                        } else {
+                            Text("アイコンの下だけに使います。目安は2〜4文字です。")
+                                .font(.footnote).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 HStack {
                     TextField("種類を入力（例　暦）", text: $category)
                     Menu("選ぶ") {

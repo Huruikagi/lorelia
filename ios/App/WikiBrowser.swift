@@ -223,7 +223,7 @@ struct WikiBrowser: View {
     }
 
     private func create(_ category: String, headings: [String]) {
-        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category, avatar: [], photo: nil,
+        edit = PageDraft(page: WikiPage(id: UUID().uuidString, title: "", category: category, shortName: "", avatar: [], photo: nil,
             sections: headings.map { WikiSection(heading: $0, body: "", links: []) }))
     }
 }
