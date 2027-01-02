@@ -201,6 +201,9 @@ impl StoryStore {
             request.instructions.push_str(crate::attributes::GUIDE);
             request
                 .instructions
+                .push_str(crate::attributes::conditions::GUIDE);
+            request
+                .instructions
                 .push_str(crate::attributes::recurring::GUIDE);
             request.instructions.push_str(crate::inventory::GUIDE);
             request.instructions.push_str(crate::secrets::GUIDE);

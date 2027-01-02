@@ -1,5 +1,5 @@
 use super::*;
-use crate::attributes::{Operation, ledger::Ledger};
+use crate::attributes::{Operation, conditions::Engine, ledger::Ledger};
 use std::collections::HashSet;
 
 #[derive(Default)]
@@ -51,6 +51,7 @@ impl Run {
         world: &World,
         items: &mut [Item],
         patch: Patch,
+        engine: &mut Engine,
     ) -> Result<Self> {
         let mut state = read(db, book, u32::MAX)?;
         let n = state.active.len();
@@ -88,17 +89,18 @@ impl Run {
         if draft.corrected_at.as_deref().is_some_and(|at| at != end) {
             return Err(INVALID);
         }
-        let stop = run.advance(items, end, &mut draft)?;
+        let stop = run.advance(items, end, &mut draft, engine)?;
         let at = stop.as_deref().unwrap_or(end);
-        if (stop.is_some() && (at != end || !patch.paused))
-            || (!draft.draws.is_empty() && draft.correction.is_none())
-        {
-            draft.corrected_at = Some(at.to_owned());
-            draft.correction = Some(format!(
-                "定期処理の端末確定結果（語り手専用資料）\n{}",
-                run.report(items, at, stop.is_some())
-            ));
+        if stop.is_some() && at != end {
+            engine.instruct(&mut draft, at, run.report(items, at, stop.is_some()));
             return Err(INVALID);
+        }
+        if stop.is_some() && !patch.paused && draft.correction.is_some() {
+            return Err(INVALID);
+        }
+        if stop.is_some() || !draft.draws.is_empty() {
+            engine.scheduled = Some(run.report(items, at, stop.is_some()));
+            engine.needs_correction = (stop.is_some() && !patch.paused) || !draft.draws.is_empty();
         }
         Ok(run)
     }
@@ -110,7 +112,12 @@ impl Run {
 
     // An explicit date can be projected before the first generation. Never draw
     // for a tentative future, or assume that an earlier story event cannot stop it.
-    pub(super) fn forecast(state: Snapshot, mut items: Vec<Item>, end: &str) -> Result<String> {
+    pub(super) fn forecast(
+        state: Snapshot,
+        mut items: Vec<Item>,
+        end: &str,
+        engine: &mut Engine,
+    ) -> Result<String> {
         if !state.active.iter().any(|s| s.rule.next.as_str() <= end)
             || state.active.iter().any(|s| {
                 s.rule.next.as_str() <= end && matches!(s.rule.action, Action::Draw { .. })
@@ -122,7 +129,7 @@ impl Run {
             state,
             ..Default::default()
         };
-        let stop = run.advance(&mut items, end, &mut Draft::default())?;
+        let stop = run.advance(&mut items, end, &mut Draft::default(), engine)?;
         let detail = run.report(&items, stop.as_deref().unwrap_or(end), stop.is_some());
         Ok(format!(
             "\n指定日時までの定期処理の試算（語り手専用）。先に別の判断が必要ならそこまで。pause:trueならこのatを越えず、停止箇所をpauseに引用。privateや非公開の項目は伏せます。\n{detail}"
@@ -134,11 +141,13 @@ impl Run {
         items: &mut [Item],
         end: &str,
         draft: &mut Draft,
+        engine: &mut Engine,
     ) -> Result<Option<String>> {
         let rules = &mut self.state.active;
         let mut totals: Vec<Total> = rules.iter().map(|_| Total::default()).collect();
         let mut stop = None;
         let mut ticks = 0;
+        let mut last_tick: Option<String> = None;
         // Resolve all simultaneous occurrences in stable registration order.
         // A subsequent conversation at the same time must not move the clock.
         while let Some(i) = rules
@@ -148,6 +157,13 @@ impl Run {
             .min_by_key(|(_, s)| &s.rule.next)
             .map(|(i, _)| i)
         {
+            if let Some(previous) = &last_tick
+                && previous != &rules[i].rule.next
+                && engine.sample(items)
+            {
+                stop = last_tick.take();
+                break;
+            }
             if stop.as_ref().is_some_and(|at| at < &rules[i].rule.next) {
                 break;
             }
@@ -157,6 +173,11 @@ impl Run {
             }
             self.changed = true;
             let rule = &rules[i].rule;
+            last_tick = Some(rule.next.clone());
+            if draft.skip_draws && matches!(rule.action, Action::Draw { .. }) {
+                rules[i].advance();
+                continue;
+            }
             let total = &mut totals[i];
             if let Some(g) = &rule.when
                 && !matches!(&items[rule.field(items,&g.item)?].value,AttributeValue::State{label,..} if label==&g.is)
@@ -245,6 +266,9 @@ impl Run {
                 stop = Some(rule.next.clone());
             }
             rules[i].advance();
+        }
+        if last_tick.is_some() && engine.sample(items) {
+            stop = last_tick;
         }
         for (s, total) in rules.iter().zip(totals) {
             if total.count == 0 && !total.failed {

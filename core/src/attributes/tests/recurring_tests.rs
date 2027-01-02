@@ -174,6 +174,15 @@ fn local_table_outcome_is_frozen_for_the_corrected_narration() {
     let hint = p.schedule_correction().unwrap();
     let next = db.commit_scene(p, response).unwrap();
     assert!(hint.contains(&schedule(&db, &next).results[0]));
+    let off = db.prepare(next.revision, "休む".into()).unwrap();
+    off.chance_request(off.request(), crate::Chance::Off);
+    let rested = db
+        .commit_scene(off.clone(), scene("0042-04-05 08:00", json!([]), json!([])))
+        .unwrap();
+    assert!(off.schedule_correction().is_none());
+    let snapshot = schedule(&db, &rested);
+    assert!(snapshot.results.is_empty());
+    assert_eq!(snapshot.upcoming[0].next, "0042-04-06 07:00");
 }
 
 #[test]

@@ -34,6 +34,8 @@ struct Changes {
     #[serde(default)]
     recurring: Vec<crate::attributes::recurring::Edit>,
     #[serde(default)]
+    conditions: crate::attributes::conditions::Patch,
+    #[serde(default)]
     events: Vec<crate::agenda::Event>,
     #[serde(default)]
     cancel: Vec<u32>,
@@ -267,9 +269,11 @@ impl SceneRecord {
             },
             recap,
             crate::people::SceneNotes {
+                invalid_target: false,
                 inventory: changes.inventory,
                 attributes: changes.attributes,
                 recurring: crate::attributes::recurring::Patch {
+                    conditions: changes.conditions,
                     edits: changes.recurring,
                     paused: crate::people::valid(&changes.pause, 160)
                         && body.contains(&changes.pause),

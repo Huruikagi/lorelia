@@ -127,8 +127,16 @@ const GUIDE: &str = r#"
 #[uniffi::export]
 impl PendingTurn {
     pub fn chance_request(&self, mut request: Generation, chance: Chance) -> Generation {
+        if let Ok(mut session) = self.recurring.lock() {
+            session.skip_draws = chance == Chance::Off;
+        }
         let frequency = match chance {
-            Chance::Off => return request,
+            Chance::Off => {
+                request
+                    .instructions
+                    .push_str("\n偶然性なし。定期抽選も休止し、抽選を依頼・登録しません。");
+                return request;
+            }
             Chance::Rare => "重要な分岐に限って使います。",
             Chance::Standard => "不確実な行動や日常の出来事（天候・出会いなど）に使います。",
             Chance::Bold => "日常でも予期せぬ出来事を積極的に判定します。",

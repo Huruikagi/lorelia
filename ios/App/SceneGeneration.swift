@@ -82,11 +82,18 @@ struct SceneGeneration {
             guard correction != nil || (!searched && !rolled) else { throw StoryError.TimelineMismatch }
             book.pending = ""
             book.generating = true
-            book.stage = "作中の時間を確認して再生成中"
+            book.stage = "作中の時間と出来事を確認して再生成中"
             var retry = correction == nil ? first : request
             if let correction {
-                retry.input.append(StoryMessage(role: "user", content: correction))
-                retry.instructions += "\n定期処理の確定結果のatで必ず終えます。pauseがtrueなら本人の判断が必要な場面を描いてpauseに引用します。privateと非公開項目は伏せ、支払いなどを再計上せず、ダイスを追加しません。"
+                // Only keep changes from the same instant. A rejected future
+                // scene must never supply facts to an earlier interruption.
+                var facts = correction
+                if turn.keepSceneChanges(), let marker = response.text.range(of: "【記録】") {
+                    facts += "\n同時刻の下書きの記録（資料）。成立に必要な変化を一度だけ引き継ぎ、引用は新しい本文に合わせます。\n"
+                    facts += String(response.text[marker.upperBound...])
+                }
+                retry.input.append(StoryMessage(role: "user", content: facts))
+                retry.instructions += "\n端末の確定結果のatで必ず終えます。pauseがtrueなら本人の判断が必要な場面を描いてpauseに引用します。privateと非公開項目は伏せ、発生指示の全件を描写してconditions.firedに本文の引用を残し、定期の支払いなどを再計上せず、ダイスを追加しません。"
             }
             retry.instructions += "\n作中日時と記録が合わなかったため、検索せず最初から描き直します。予約を時刻順に見直し、末尾atまでの全件だけをhappenedに入れ、別行動の関係者も更新します。応答が必要ならそこで止め、未公開の内容を伏せます。"
             #if LORELIA_DEBRIEF

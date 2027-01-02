@@ -37,6 +37,10 @@ impl PendingTurn {
         self.input.request.clone()
     }
 
+    pub fn keep_scene_changes(&self) -> bool {
+        self.recurring.lock().is_ok_and(|draft| draft.keep_changes)
+    }
+
     pub fn schedule_correction(&self) -> Option<String> {
         self.recurring.lock().ok()?.correction.clone()
     }
@@ -138,9 +142,12 @@ impl StoryStore {
             .map_err(|_| StoryError::Storage)?
             .clone();
         if let Some(target) = &pending.input.time_target {
-            notes
+            // Let the schedule identify an earlier interruption before
+            // rejecting an incomplete pause at the requested endpoint.
+            notes.invalid_target = notes
                 .agenda
-                .check_target(target, &frame.after.timeline.at, &reply)?;
+                .check_target(target, &frame.after.timeline.at, &reply)
+                .is_err();
         }
         self.save_scene(pending, reply, frame, recap, notes)
     }

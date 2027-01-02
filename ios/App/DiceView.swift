@@ -21,7 +21,7 @@ struct DiceSettings: View {
 
     private var hint: String {
         switch chance {
-        case .off: "ダイスを使いません。"
+        case .off: "ダイスと定期抽選を休止します。"
         case .rare: "重要な分岐だけで判定します。"
         case .standard: "不確実な行動や日常の出来事を判定します。"
         case .bold: "予想外の出会いや出来事も積極的に判定します。"
@@ -43,7 +43,7 @@ struct DiceSettings: View {
             }
         } header: { Text("ダイス判定") }
           footer: {
-            Text(hint + " 判定は1場面に1回まで。判定すると生成が1回増え、待ち時間と利用枠を使います。検索と合わせて追加は最大2回です。非表示でも「この場面の記録」で確認できます。")
+            Text(hint + " 本編のダイス判定は1場面に1回まで。判定や定期抽選の結果を反映するときは追加で生成し、待ち時間と利用枠を使います。非表示でも「この場面の記録」で確認できます。")
           }
     }
 }

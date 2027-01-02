@@ -87,6 +87,7 @@ fn copy_path(db: &Connection, source: &str, target: &str, through: u32) -> Resul
         ("scene_journals", "data"),
         ("scene_attributes", "data"),
         ("scene_recurring", "data"),
+        ("scene_conditions", "data"),
         ("wallet_entries", "wallet,seq,note,delta,balance,opening"),
         ("scene_inventory", "data,edits"),
         ("item_memories", "item,note"),

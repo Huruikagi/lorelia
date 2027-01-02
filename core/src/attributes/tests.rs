@@ -3,6 +3,7 @@ use crate::{StorySnapshot, parse_world};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod conditions_tests;
 mod money;
 mod recurring_tests;
 

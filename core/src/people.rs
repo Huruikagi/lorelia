@@ -16,6 +16,7 @@ pub(crate) const GUIDE: &str = r#"
 
 #[derive(Default)]
 pub(crate) struct SceneNotes {
+    pub invalid_target: bool,
     pub inventory: Vec<crate::inventory::Change>,
     pub attributes: Vec<crate::attributes::Operation>,
     pub recurring: crate::attributes::recurring::Patch,
@@ -109,6 +110,9 @@ impl SceneNotes {
             public,
             &mut private,
         )?;
+        if self.invalid_target {
+            return Err(StoryError::TimelineMismatch);
+        }
         let supported = |id: &str, evidence: &str| {
             valid(evidence, 160)
                 && public[0].contains(evidence)

@@ -5,6 +5,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+pub(crate) mod conditions;
 mod ledger;
 pub(crate) mod recurring;
 pub use ledger::WalletEntry;
@@ -214,6 +215,7 @@ pub(crate) fn context(
     }
     if narrator {
         text.push_str(&recurring::context(db, book, through, world)?);
+        text.push_str(&conditions::context(db, book, through, world)?);
     }
     Ok(text)
 }
@@ -310,7 +312,11 @@ pub(crate) fn save(
     book: &str,
     scene: i64,
     world: &World,
-    changes: (Vec<Operation>, Vec<Purchase>, recurring::Patch),
+    changes: (
+        Vec<Operation>,
+        crate::inventory::Settlement,
+        recurring::Patch,
+    ),
     public: [&str; 3],
     private: &mut Vec<String>,
 ) -> Result<()> {
@@ -319,15 +325,22 @@ pub(crate) fn save(
     let mut items = read(db, book, u32::MAX)?.1;
     let original = items.clone();
     items.retain(|a| attached(world, &a.page));
-    let (ops, purchases, patch) = changes;
-    let run = recurring::Run::start(db, book, world, &mut items, patch)?;
+    let (ops, purchases, mut patch) = changes;
+    let conditions = std::mem::take(&mut patch.conditions);
+    let session = patch.session.clone();
+    let mut engine = conditions::Engine::load(db, book, u32::MAX, world)?;
+    engine.goods = purchases.before;
+    let run = recurring::Run::start(db, book, world, &mut items, patch, &mut engine)?;
     run.check(&items, &ops)?;
     let first_new = items.len();
     let payments = apply(&mut items, world, ops)?;
     let mut ledger = ledger::Ledger::new(&mut items, first_new);
     run.post(&mut ledger);
-    ledger.settle(world, payments, purchases, public[0], &run)?;
+    ledger.settle(world, payments, purchases.charges, public[0], &run)?;
     let entries = ledger.entries;
+    engine.goods = purchases.after;
+    engine.resolve(&items, &conditions, world, public[0], &session)?;
+    private.extend(engine.save(db, scene, &items, world, conditions, public)?);
     run.save(db, scene, world, &items, public, private)?;
     let hidden = || original.iter().chain(&items).filter(|a| !a.public);
     for a in hidden() {

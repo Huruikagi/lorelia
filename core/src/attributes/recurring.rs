@@ -24,7 +24,10 @@ actionは数値や財布のadd（上限下限で止まる）、状態の{"kind":
 #[derive(Debug, Default)]
 pub(crate) struct Draft {
     pub correction: Option<String>,
-    corrected_at: Option<String>,
+    pub(super) corrected_at: Option<String>,
+    pub(super) expected: Vec<String>,
+    pub(crate) skip_draws: bool,
+    pub(crate) keep_changes: bool,
     draws: HashMap<(usize, String), (u32, String)>,
 }
 pub(crate) type Session = Arc<Mutex<Draft>>;
@@ -32,6 +35,7 @@ pub(crate) type Session = Arc<Mutex<Draft>>;
 #[derive(Default)]
 pub(crate) struct Patch {
     pub edits: Vec<Edit>,
+    pub conditions: super::conditions::Patch,
     pub paused: bool,
     pub session: Session,
 }
@@ -315,7 +319,9 @@ pub(crate) fn forecast(
     }
     state.results.clear();
     state.hidden.clear();
-    Run::forecast(state, super::read(db, book, through)?.1, end)
+    let mut engine = super::conditions::Engine::load(db, book, through, world)?;
+    engine.goods = crate::inventory::actual(db, book, through)?;
+    Run::forecast(state, super::read(db, book, through)?.1, end, &mut engine)
 }
 
 pub(crate) fn visible(db: &Connection, book: &str, through: u32) -> Result<ScheduleSnapshot> {

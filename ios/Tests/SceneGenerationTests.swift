@@ -2,6 +2,60 @@ import XCTest
 @testable import Lorelia
 
 final class SceneGenerationTests: XCTestCase {
+    @MainActor func testConditionCarriesOnlyTheProposedChangesIntoTheSameScene() async throws {
+        let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let local = LocalStory(subject: "conditions", root: root)
+        let start = try await StoryFixtures.inventory(local)
+        let player = try XCTUnwrap(start.world?.player)
+        let rows = try await local.attributes(start, through: start.turnCount)
+        let wallet = try XCTUnwrap(rows.first(where: \.isWallet))
+        let setup = try await local.prepare(start, text: "宿に泊まる")
+        let agreed = try await local.finish(setup, stream: StoryStream(text: """
+        宿に着いた。
+        【記録】
+        {"at":"0042-04-01 09:00","summary":"宿","entries":[],"rules":[],"conditions":{"edits":[
+          {"op":"watch","key":"low_funds","event":"宿の主人が仕事を紹介する","all":[
+             {"kind":"amount","page":"\(player)","item":"旅費","cmp":"lte","value":40}]}]}}
+        """, completed: true))
+        let suggestions = try await local.suggestions(agreed)
+        XCTAssertFalse(suggestions.input.contains { $0.content.contains("low_funds") })
+        let turn = try await local.prepare(agreed, text: "宿代を払う")
+        let direction = SceneDirection(acting: .playerOnly, mismatch: .ask,
+                                       narration: Narration(length: .brisk, style: ""), instruction: "")
+        let scene = SceneGeneration(book: Book(), local: local, turn: turn, direction: direction)
+        let payment = """
+        {"op":"pay","from":"\(wallet.id)","amount":30,"note":"宿代","evidence":"宿代を払った"}
+        """
+        var calls = 0
+        let outcome = try await scene.run { request in
+            calls += 1
+            if calls == 1 {
+                XCTAssertFalse(request.input.contains { $0.content.contains("仕事を紹介する") })
+                return StoryStream(text: """
+                宿代を払った。
+                【記録】
+                {"at":"0042-04-01 09:10","summary":"支払済み","entries":[],"rules":[],"attributes":[\(payment)]}
+                """, completed: true)
+            }
+            let hint = try XCTUnwrap(request.input.last?.content)
+            XCTAssertTrue(hint.contains("仕事を紹介する"))
+            XCTAssertTrue(hint.contains(payment))
+            return StoryStream(text: """
+            宿代を払った。宿の主人が仕事を紹介した。
+            【記録】
+            {"at":"0042-04-01 09:10","summary":"仕事の紹介","entries":[],"rules":[],"attributes":[\(payment)],
+             "conditions":{"fired":[{"key":"low_funds","evidence":"仕事を紹介した"}]}}
+            """, completed: true)
+        }
+        guard case .saved(let saved) = outcome else { return XCTFail("Expected a saved scene") }
+        XCTAssertEqual(calls, 2)
+        XCTAssertEqual(saved.turnCount, agreed.turnCount + 1)
+        XCTAssertTrue(saved.messages.last?.content.contains("仕事を紹介した") == true)
+        let history = try await local.walletHistory(saved, wallet: wallet.id, through: saved.turnCount)
+        XCTAssertEqual(history.map(\.balance), [40, 70, 100])
+    }
+
     @MainActor func testRoomChargeInterruptsSkipWithoutCommittingFutureScene() async throws {
         let root = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: root) }
@@ -30,6 +84,7 @@ final class SceneGenerationTests: XCTestCase {
                 """, completed: true)
             }
             XCTAssertTrue(request.input.last?.content.contains("0042-04-04 07:00") == true)
+            XCTAssertFalse(request.input.last?.content.contains("研究終了") == true)
             return StoryStream(text: """
             宿の主人が扉を叩いた。
             【記録】

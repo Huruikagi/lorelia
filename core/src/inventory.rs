@@ -7,7 +7,12 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 mod storage;
-pub(crate) use storage::{context, rewind, save};
+pub(crate) use storage::{actual, context, rewind, save};
+pub(crate) struct Settlement {
+    pub charges: Vec<Purchase>,
+    pub before: Vec<Belonging>,
+    pub after: Vec<Belonging>,
+}
 #[cfg(test)]
 mod tests;
 

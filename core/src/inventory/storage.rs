@@ -50,6 +50,10 @@ fn read(db: &Connection, book: &str, through: u32, live: bool) -> Result<Pack> {
     )
 }
 
+pub(crate) fn actual(db: &Connection, book: &str, through: u32) -> Result<Vec<Belonging>> {
+    Ok(read(db, book, through, true)?.actual)
+}
+
 pub(crate) fn rewind(db: &Connection, book: &str, turn: u32) -> Result<()> {
     db.execute("DELETE FROM inventory_edits WHERE book=?1", [book])?;
     db.execute(
@@ -110,7 +114,7 @@ pub(crate) fn save(
     ops: Vec<Change>,
     public: [&str; 3],
     private: &mut Vec<String>,
-) -> Result<Vec<Purchase>> {
+) -> Result<Settlement> {
     if ops.len() > 16 {
         return Err(INVALID);
     }
@@ -120,6 +124,7 @@ pub(crate) fn save(
     } else {
         read(db, book, LAST, false)?
     };
+    let before = pack.actual.clone();
     let mut charges = Vec::new();
     let mut memories: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let changed = overlay.is_some() || !ops.is_empty();
@@ -209,7 +214,11 @@ pub(crate) fn save(
         )?;
         db.execute("DELETE FROM inventory_edits WHERE book=?1", [book])?;
     }
-    Ok(charges)
+    Ok(Settlement {
+        charges,
+        before,
+        after: pack.actual,
+    })
 }
 
 #[uniffi::export]
