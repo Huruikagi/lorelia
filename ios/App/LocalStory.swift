@@ -158,6 +158,11 @@ actor LocalStory {
         return try database().correctItem(revision: state.revision, item: item)
     }
 
+    func walletHistory(_ state: StorySnapshot, wallet: String, through: UInt32) throws -> [WalletEntry] {
+        try Task.checkCancellation()
+        return try database().walletHistory(revision: state.revision, wallet: wallet, through: through)
+    }
+
     func attributes(_ state: StorySnapshot, through: UInt32) throws -> [PublicAttribute] {
         try Task.checkCancellation()
         return try database().publicAttributes(revision: state.revision, through: through)

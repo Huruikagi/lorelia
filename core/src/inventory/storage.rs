@@ -110,7 +110,7 @@ pub(crate) fn save(
     ops: Vec<Change>,
     public: [&str; 3],
     private: &mut Vec<String>,
-) -> Result<Vec<Charge>> {
+) -> Result<Vec<Purchase>> {
     if ops.len() > 16 {
         return Err(INVALID);
     }
@@ -153,7 +153,14 @@ pub(crate) fn save(
         {
             return Err(INVALID);
         }
-        let ids = pack.apply(world, op.action, &op.note, op.public, &mut charges)?;
+        let ids = pack.apply(
+            world,
+            op.action,
+            &op.note,
+            op.public,
+            &op.evidence,
+            &mut charges,
+        )?;
         if op.public {
             for id in ids {
                 memories.entry(id).or_default().push(op.note.clone());

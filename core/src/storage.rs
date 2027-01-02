@@ -230,6 +230,13 @@ impl StoryStore {
             CREATE TABLE IF NOT EXISTS saved_inventory_edits (
                 slot TEXT PRIMARY KEY REFERENCES checkpoints(id) ON DELETE CASCADE, data TEXT NOT NULL
             );
+            CREATE TABLE IF NOT EXISTS wallet_entries (
+                scene INTEGER NOT NULL REFERENCES scenes(id) ON DELETE CASCADE,
+                wallet TEXT NOT NULL, seq INTEGER NOT NULL, note TEXT NOT NULL,
+                delta INTEGER NOT NULL, balance INTEGER NOT NULL, opening INTEGER NOT NULL,
+                PRIMARY KEY(wallet,scene,seq)
+            );
+            CREATE INDEX IF NOT EXISTS wallet_scene ON wallet_entries(scene);
             CREATE TABLE IF NOT EXISTS scene_attributes (
                 scene INTEGER PRIMARY KEY REFERENCES scenes(id) ON DELETE CASCADE,
                 data TEXT NOT NULL

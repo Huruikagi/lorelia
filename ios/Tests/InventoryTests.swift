@@ -17,7 +17,7 @@ extension StoryFixtures {
         赤い宝石を首にかけ、机の上の髪飾りを手に取った。
         【記録】
         {"at":"0042-03-31 20:30","summary":"出発前夜","entries":[],"rules":[],
-        "attributes":[{"op":"create","page":"\(world.player)","name":"所持金","public":true,"value":{"kind":"number","amount":100,"min":0,"unit":"G"}}],
+        "attributes":[{"op":"create","page":"\(world.player)","name":"旅費","public":true,"value":{"kind":"money","amount":100,"currency":"G"}}],
         "inventory":[
         {"op":"slots","labels":["右手","左手","身体","首"]},
         {"op":"gain","owner":"@player","name":"赤い宝石のペンダント","qty":1,"slot":"首","note":"母から譲り受けた","public":true,"evidence":"赤い宝石を首にかけ"},
@@ -58,6 +58,11 @@ final class InventoryTests: XCTestCase {
         XCTAssertEqual(memories.map(\.turn), [1, 0])
         let cash = try await local.attributes(story, through: 1)
         XCTAssertEqual(cash.first?.value.formatted, "70 G")
+        let wallet = try XCTUnwrap(cash.first)
+        XCTAssertTrue(wallet.isWallet)
+        let history = try await local.walletHistory(story, wallet: wallet.id, through: 1)
+        XCTAssertEqual(history.map(\.balance), [70, 100])
+        XCTAssertEqual(history.first?.note, "回復薬 × 3")
         var key = try XCTUnwrap(bag.items.first { $0.name == "古びた鍵" })
         key.place = "宿の引き出し"
         let saved = try await local.correct(story, item: key)

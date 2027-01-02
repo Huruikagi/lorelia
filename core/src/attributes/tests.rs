@@ -3,6 +3,8 @@ use crate::{StorySnapshot, parse_world};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+mod money;
+
 fn response(ops: Value) -> String {
     format!(
         "宿の鍵を受け取った。\n【記録】\n{}",

@@ -43,7 +43,7 @@ struct Finding: Codable, Equatable {
                    "schedule":"予約", "clock":"作中日時", "record":"記録", "acting":"演技",
                    "memory":"記憶", "secrets":"秘密", "interlude":"幕間", "rules":"ルール",
                    "world":"世界の構成", "revision":"修正範囲", "expansion":"新規・追記先", "suggestions":"行動候補",
-                   "dice":"ダイス判定", "attributes":"数値・状態の更新", "inventory":"持ち物と装備"],
+                   "dice":"ダイス判定", "attributes":"数値・状態の更新", "inventory":"持ち物と装備", "money":"通貨と入出金"],
         "severity": ["low":"軽微", "medium":"中程度", "high":"重大"],
         "observation": ["conflict":"指示が競合する", "ambiguous":"適用条件が曖昧", "missing":"必要な資料が足りない",
                         "duplicate":"同じ資料が重複する", "noise":"無関係な資料が多い", "stale":"古い情報が混在する",
@@ -105,7 +105,7 @@ enum DebriefStatus: String, Codable {
 }
 
 enum GenerationCheck: String, Codable {
-    case invalidDice, invalidAttribute, invalidInventory
+    case invalidDice, invalidAttribute, invalidInventory, invalidPayment
     case saved, clarification, invalidSearch, invalidRecord, timelineMismatch, invalidWorld, empty
     case preview, suggested, invalidRevision, invalidPage, invalidExpansion, invalidSuggestions, invalidInterlude
 
@@ -188,7 +188,7 @@ struct ReviewMaterial: Encodable {
         let version = info?["CFBundleShortVersionString"] as? String ?? "local"
         let build = info?["CFBundleVersion"] as? String ?? "0"
         row = DebriefRecord(id: UUID(), date: Date(), turn: turn, mode: mode, model: model,
-                            build: "\(version) (\(build))", promptVersion: "\(target.rawValue)-0.30.0 / review-5",
+                            build: "\(version) (\(build))", promptVersion: "\(target.rawValue)-0.31.0 / review-6",
                             rewrite: rewrite, target: target)
     }
 
@@ -239,6 +239,7 @@ struct ReviewMaterial: Encodable {
         case .InvalidRecord: check(.invalidRecord)
         case .InvalidAttribute: check(.invalidAttribute)
         case .InvalidInventory: check(.invalidInventory)
+        case .InvalidPayment: check(.invalidPayment)
         case .InvalidWorld: check(.invalidWorld)
         case .Empty: check(.empty)
         default: break

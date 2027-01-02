@@ -39,6 +39,7 @@ extension AttributeValue {
     var formatted: String {
         switch self {
         case .state(let label, _): label
+        case .money(let amount, let currency): amount.formatted() + " " + currency
         case .number(let amount, let unit, _, let upper):
             amount.formatted() + (upper.map { " / " + $0.formatted() } ?? "") + (unit.isEmpty ? "" : " " + unit)
         }
@@ -96,13 +97,26 @@ struct AttributeRow: View {
 
 struct PageAttributes: View {
     let rows: [PublicAttribute]
+    let history: SharedHistory?
+    let clock: Timeline
 
     var body: some View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 12) {
                 ForEach(rows, id: \.id) { row in
                     if row.id != rows.first?.id { Divider() }
-                    AttributeRow(item: row)
+                    if row.isWallet, let history {
+                        NavigationLink {
+                            WalletHistory(wallet: row, history: history, clock: clock)
+                        } label: {
+                            HStack {
+                                AttributeRow(item: row)
+                                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.secondary)
+                            }
+                        }.buttonStyle(.plain).accessibilityHint("入出金履歴を開きます")
+                    } else {
+                        AttributeRow(item: row)
+                    }
                 }
             }.padding(16).background(Color.surface, in: RoundedRectangle(cornerRadius: 16))
         }

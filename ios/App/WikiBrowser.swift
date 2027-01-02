@@ -288,7 +288,8 @@ struct WikiArticle: View {
                     if attributes.hasError(memories) {
                         Text("数値・状態を読み込めませんでした。").foregroundStyle(Color.warningText)
                     }
-                    PageAttributes(rows: attributes.rows(memories).filter { $0.pageId == page.id })
+                    PageAttributes(rows: attributes.rows(memories).filter { $0.pageId == page.id },
+                                   history: memories, clock: world.timeline)
                     if page.category == "人物" {
                         NavigationLink(value: WikiRoute.map(page.id)) {
                             Label("この人の相関図", systemImage: "point.3.connected.trianglepath.dotted")

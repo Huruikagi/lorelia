@@ -5,6 +5,10 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+mod ledger;
+pub use ledger::WalletEntry;
+pub(crate) use ledger::{Purchase, WalletRef};
+
 #[cfg(test)]
 mod tests;
 
@@ -14,14 +18,20 @@ const INVALID: StoryError = StoryError::InvalidAttribute;
 
 pub(crate) const GUIDE: &str = r#"
 継続して追う意味のある数値・状態だけを世界観に応じて管理します。架空の例を初期値にせず、共通能力値は不要。冒頭や初出で必要になったとき、または実際に変化した時だけ【記録】に attributes 配列（各回12操作まで）を追加します。
-新規は {"op":"create","page":"ページid","name":"所持金","public":true,"value":{"kind":"number","amount":1250,"unit":"G","min":0}}。整数。unit,min,maxは任意。状態なら value は {"kind":"state","label":"待機中","choices":["待機中","出動中"]}（2〜12択）。pageは必ず既存ページのid、世界全体のみ "@world"。新しいページにはidが分かってから設定。同じ対象に同名を再登録しない。新規の値は今回の終了時点。最大64項目。
-既存の変更は項目idで {"op":"add","id":"項目id","delta":-300} または {"op":"set","id":"項目id","label":"出動中"}。同じ項目は1回、数値は差分の合計だけ。端末で加算するので残高をdeltaにしません。上下限・選択肢を守り、未遂や予定だけでは変更しません。設定の古い値より現在の項目を優先します。
+新規は {"op":"create","page":"ページid","name":"耐久度","public":true,"value":{"kind":"number","amount":8,"min":0,"max":10}}。整数。unit,min,maxは任意。状態なら value は {"kind":"state","label":"待機中","choices":["待機中","出動中"]}（2〜12択）。pageは必ず既存ページのid、世界全体のみ "@world"。新しいページにはidが分かってから設定。同じ対象に同名を再登録しない。新規の値は今回の終了時点。最大64項目。
+既存の変更は項目idで {"op":"add","id":"項目id","delta":-300} または {"op":"set","id":"項目id","label":"出動中"}。通常の数値・状態は同じ項目に1回、数値は差分の合計だけ。端末で加算するので残高をdeltaにしません。上下限・選択肢を守り、未遂や予定だけでは変更しません。設定の古い値より現在の項目を優先します。
+お金は必ず専用の型で管理し、numberやaddと重複させない。世界に合う通貨を定め、表記を統一。同じ所有者・通貨には残高を一つだけ作る。冒頭や必要な場面の初回、取引前の残高で {"op":"create","page":"人物や組織のページid","name":"旅費","public":true,"value":{"kind":"money","currency":"G","amount":100}}。主人公の財布は公開。NPCや店の非公開資金はfalse。
+入出金と送金はattributesに成立した順で {"op":"pay","from":"支払元の項目id","to":"受取先の項目id","amount":30,"note":"白鹿亭の宿代","evidence":"本文から支払いを示す引用"}。外からの入金はfromを、外への支出はtoを省略。金額は正の整数、同一通貨のみ。新しい残高はidの代わりに {"page":"ページid","currency":"G"} でも指定可。公開側のある取引は本文の根拠を160字以内で引用し、80字以内の摘要noteには公開情報だけ。残高不足時は支払い前に止めて相談。品物の購入はinventoryのpriceだけで処理し、payには含めない。
 public:true は本人が知り得る公開情報だけ。隠れた警戒度や信頼度などは必ず public:false。語り手専用の項目は反応や描写にだけ反映し、存在・名前・値・idを本文、確認、検索、ダイス、要約、設定集、公開記録に漏らさない。数値や状態を設定本文に重複して記録しません。
 "#;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Enum)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum AttributeValue {
+    Money {
+        amount: i64,
+        currency: String,
+    },
     Number {
         amount: i64,
         #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -40,6 +50,7 @@ pub enum AttributeValue {
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub(crate) enum Operation {
+    Pay(ledger::Payment),
     Create {
         page: String,
         name: String,
@@ -86,6 +97,7 @@ fn valid(text: &str, max: usize) -> bool {
 impl AttributeValue {
     fn check(&self) -> Result<()> {
         let ok = match self {
+            Self::Money { amount, currency } => *amount >= 0 && valid(currency, 12),
             Self::Number {
                 amount,
                 unit,
@@ -202,13 +214,22 @@ pub(crate) fn context(
     Ok(text)
 }
 
-fn apply(items: &mut Vec<Item>, world: &World, ops: Vec<Operation>) -> Result<()> {
+fn apply(
+    items: &mut Vec<Item>,
+    world: &World,
+    ops: Vec<Operation>,
+) -> Result<Vec<ledger::Payment>> {
+    let mut payments = Vec::new();
     if ops.len() > 12 {
         return Err(INVALID);
     }
     let mut touched = HashSet::new();
     for op in ops {
         let item = match op {
+            Operation::Pay(payment) => {
+                payments.push(payment);
+                continue;
+            }
             Operation::Create {
                 page,
                 name,
@@ -221,6 +242,11 @@ fn apply(items: &mut Vec<Item>, world: &World, ops: Vec<Operation>) -> Result<()
                     || items.iter().any(|a| a.page == page && a.name == name)
                 {
                     return Err(INVALID);
+                }
+                if let AttributeValue::Money { currency, .. } = &value
+                    && (page == WORLD || (page == world.player && !public)
+                        || items.iter().any(|a| a.page == page && matches!(&a.value, AttributeValue::Money { currency: c, .. } if c == currency))) {
+                    return Err(StoryError::InvalidPayment);
                 }
                 items.push(Item {
                     id: uuid::Uuid::new_v4().to_string(),
@@ -253,7 +279,7 @@ fn apply(items: &mut Vec<Item>, world: &World, ops: Vec<Operation>) -> Result<()
         }
         item.value.check()?;
     }
-    Ok(())
+    Ok(payments)
 }
 
 // Guard against literal copies of a hidden id or a name/value pair. A word
@@ -263,7 +289,9 @@ fn disclosed(item: &Item, text: &str) -> bool {
         return true;
     }
     let value = match &item.value {
-        AttributeValue::Number { amount, .. } => amount.to_string(),
+        AttributeValue::Number { amount, .. } | AttributeValue::Money { amount, .. } => {
+            amount.to_string()
+        }
         AttributeValue::State { label, .. } => label.clone(),
     };
     text.match_indices(&item.name).any(|(at, _)| {
@@ -278,7 +306,7 @@ pub(crate) fn save(
     book: &str,
     scene: i64,
     world: &World,
-    changes: (Vec<Operation>, Vec<crate::inventory::Charge>),
+    changes: (Vec<Operation>, Vec<Purchase>),
     public: [&str; 3],
     private: &mut Vec<String>,
 ) -> Result<()> {
@@ -287,33 +315,12 @@ pub(crate) fn save(
     let mut items = read(db, book, u32::MAX)?.1;
     let original = items.clone();
     items.retain(|a| attached(world, &a.page));
-    let (ops, charges) = changes;
-    apply(&mut items, world, ops)?;
-    let modified: HashSet<_> = original
-        .iter()
-        .filter(|a| !items.contains(a))
-        .map(|a| &a.id)
-        .collect();
-    for payment in charges {
-        let mut wallets = items.iter_mut().filter(|a| {
-            a.page == world.player
-                && a.public
-                && a.name.starts_with("所持金")
-                && payment.wallet.as_ref().is_none_or(|id| *id == a.id)
-        });
-        let wallet = wallets.next().ok_or(INVALID)?;
-        if wallets.next().is_some() || modified.contains(&wallet.id) {
-            return Err(INVALID);
-        }
-        let AttributeValue::Number { amount, .. } = &mut wallet.value else {
-            return Err(INVALID);
-        };
-        *amount = amount
-            .checked_sub(payment.total)
-            .filter(|n| *n >= 0)
-            .ok_or(INVALID)?;
-        wallet.value.check()?;
-    }
+    let (ops, purchases) = changes;
+    let first_new = items.len();
+    let payments = apply(&mut items, world, ops)?;
+    let mut ledger = ledger::Ledger::new(&mut items, first_new);
+    ledger.settle(world, payments, purchases, public[0])?;
+    let entries = ledger.entries;
     let hidden = || original.iter().chain(&items).filter(|a| !a.public);
     for a in hidden() {
         if public.iter().any(|text| disclosed(a, text)) {
@@ -327,11 +334,20 @@ pub(crate) fn save(
         if leaks(&a.name)
             || match &a.value {
                 AttributeValue::Number { unit, .. } => leaks(unit),
+                AttributeValue::Money { currency, .. } => leaks(currency),
                 AttributeValue::State { choices, .. } => choices.iter().any(|s| leaks(s)),
             }
         {
             return Err(INVALID);
         }
+    }
+    for entry in entries {
+        if private.iter().any(|fact| entry.note.contains(fact))
+            || hidden().any(|h| disclosed(h, &entry.note))
+        {
+            return Err(StoryError::InvalidPayment);
+        }
+        entry.save(db, scene)?;
     }
     private.extend(hidden().flat_map(|a| [a.name.clone(), a.id.clone()]));
     if items != original {

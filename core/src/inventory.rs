@@ -1,5 +1,6 @@
 //! Possessions belong to the scene path. A separate last-observed view keeps
 //! offstage events out of the reader's inventory and suggestion requests.
+use crate::attributes::{Purchase, WalletRef};
 use crate::{PERSON, Result, StoryError, StorySnapshot, StoryStore, World};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
@@ -19,7 +20,7 @@ pub(crate) const GUIDE: &str = r#"
 {"op":"gain","owner":"@player","name":"髪飾り","qty":1,"slot":"髪","public":true,"note":"母から譲り受けた","evidence":"本文の引用"} 新しい品。ownerは人物ページidか@player。既存の道具ページはtoolにidを指定。slotまたはplace（置き場所）は任意。
 既存品は品物idで指定。各操作にpublicとnote（経緯80字以内）を付け、公開時はevidenceに今回の本文をそのまま160字以内で引用。本人の品は公開。知らないNPCの品や別行動はpublic:false。非公開の品や変化は明かされるまで本文・要約・ダイス・設定・公開記録に出さない。目撃して初めて知った時はshowで現在の姿を公開。
 {"op":"give","id":"品物id","owner":"人物id","public":true,"note":"旅立ちにリゼへ贈った","evidence":"リゼは髪飾りを受け取った"} 全量を譲渡（一部ならqty）。noteに誰から誰へ渡したかを残し、受け取った場面を引用。ほかの操作も同様にpublic,note,evidenceを付ける。moreはqty個追加、useはqty個消費、wearはslotに装備（1個のみ、先客は先にcarryで外す）、carryは携帯に戻す、leaveはplaceに置く、breakは破損、repairは修理、showは判明。装備中や置いた品を渡す前に携帯に戻す。
-通貨は主人公ページの公開数値「所持金」（複数は「所持金・銀貨」等、unitは通貨名、min:0）。購入はgainかmoreにprice（1個の整数価格）を必ず付ける。所持金が複数ならwalletに項目id。端末が数量分を引くのでattributesで重ねて引かない。初回は支払い前の所持金をattributesで作成する。所持数をattributesに重複記録しない。
+買い物は主人公のmoneyで支払う。gainかmoreにprice（1個の正の整数価格）を付ける。財布が複数ならwalletに支払元の項目idを指定。店側の残高も追うならmerchantに入金先の項目idを指定。新設時はどちらも {"page":"ページid","currency":"G"} で指定可。端末がpayの後に数量分の代金を決済するので二重記録しない。
 "#;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, uniffi::Record)]
@@ -82,13 +83,15 @@ enum Action {
         #[serde(default)]
         place: String,
         price: Option<i64>,
-        wallet: Option<String>,
+        wallet: Option<WalletRef>,
+        merchant: Option<WalletRef>,
     },
     More {
         id: String,
         qty: u32,
         price: Option<i64>,
-        wallet: Option<String>,
+        wallet: Option<WalletRef>,
+        merchant: Option<WalletRef>,
     },
     Use {
         id: String,
@@ -119,11 +122,6 @@ enum Action {
     Show {
         id: String,
     },
-}
-
-pub(crate) struct Charge {
-    pub wallet: Option<String>,
-    pub total: i64,
 }
 
 fn valid(s: &str, size: usize) -> bool {
@@ -211,23 +209,32 @@ impl Pack {
         action: Action,
         note: &str,
         public: bool,
-        charges: &mut Vec<Charge>,
+        evidence: &str,
+        charges: &mut Vec<Purchase>,
     ) -> Result<Vec<String>> {
-        let mut charge =
-            |owner: &str, qty: u32, price: Option<i64>, wallet: Option<String>| -> Result<()> {
-                if let Some(unit) = price {
-                    if unit < 0 || owner != world.player || !public {
-                        return Err(INVALID);
-                    }
-                    charges.push(Charge {
-                        wallet,
-                        total: unit.checked_mul(qty.into()).ok_or(INVALID)?,
-                    });
-                } else if wallet.is_some() {
+        let mut charge = |owner: &str,
+                          name: &str,
+                          qty: u32,
+                          price: Option<i64>,
+                          wallet: Option<WalletRef>,
+                          merchant: Option<WalletRef>|
+         -> Result<()> {
+            if let Some(unit) = price {
+                if unit <= 0 || owner != world.player || !public {
                     return Err(INVALID);
                 }
-                Ok(())
-            };
+                charges.push(Purchase {
+                    title: format!("{name} × {qty}"),
+                    evidence: evidence.to_owned(),
+                    merchant,
+                    wallet,
+                    total: unit.checked_mul(qty.into()).ok_or(INVALID)?,
+                });
+            } else if wallet.is_some() || merchant.is_some() {
+                return Err(INVALID);
+            }
+            Ok(())
+        };
         let mut changed = Vec::new();
         let index = match action {
             Action::Slots { labels } => {
@@ -248,12 +255,13 @@ impl Pack {
                 place,
                 price,
                 wallet,
+                merchant,
             } => {
                 let owner = person(world, &owner)?;
                 if !valid(&name, 60) || qty == 0 {
                     return Err(INVALID);
                 }
-                charge(&owner, qty, price, wallet)?;
+                charge(&owner, &name, qty, price, wallet, merchant)?;
                 self.actual.push(Belonging {
                     id: uuid::Uuid::new_v4().to_string(),
                     owner,
@@ -291,9 +299,13 @@ impl Pack {
                 }
                 match action {
                     Action::More {
-                        qty, price, wallet, ..
+                        qty,
+                        price,
+                        wallet,
+                        merchant,
+                        ..
                     } if qty > 0 && item.place.is_empty() => {
-                        charge(&item.owner, qty, price, wallet)?;
+                        charge(&item.owner, &item.name, qty, price, wallet, merchant)?;
                         item.qty = item.qty.checked_add(qty).ok_or(INVALID)?;
                     }
                     Action::Use { qty, .. } if qty > 0 && item.place.is_empty() && !item.broken => {

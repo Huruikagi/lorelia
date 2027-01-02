@@ -24,7 +24,7 @@ mod timeline;
 mod wiki;
 mod world;
 pub use advance::*;
-pub use attributes::{AttributeValue, PublicAttribute};
+pub use attributes::{AttributeValue, PublicAttribute, WalletEntry};
 pub use avatar::*;
 pub use calendar::*;
 pub use dice::*;
@@ -64,6 +64,8 @@ pub enum StoryError {
     InvalidRecord,
     #[error("Invalid attribute change")]
     InvalidAttribute,
+    #[error("Invalid money transfer")]
+    InvalidPayment,
     #[error("Invalid inventory change")]
     InvalidInventory,
     #[error("Inconsistent story time or activity")]

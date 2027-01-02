@@ -38,7 +38,7 @@ fn start() -> (tempfile::TempDir, Arc<StoryStore>, StorySnapshot) {
         {"op":"slots","labels":["髪","首"]},
         {"op":"gain","owner":"@player","name":"髪飾り","qty":1},
         {"op":"gain","owner":w.pages[1].id,"name":"密書","qty":1,"public":false,"note":"密使から預かった"}
-    ]),json!([{"op":"create","page":w.player,"public":true,"name":"所持金","value":{"kind":"number","unit":"G","amount":100,"min":0}}]))).unwrap();
+    ]),json!([{"op":"create","page":w.player,"public":true,"name":"旅費","value":{"kind":"money","currency":"G","amount":100}}]))).unwrap();
     (dir, db, state)
 }
 
@@ -85,7 +85,7 @@ fn purchase_and_consumption_are_atomic() {
     assert_eq!(items(&db, &used)[1].qty, 2);
     assert!(matches!(
         cash(&used).value,
-        crate::AttributeValue::Number { amount: 70, .. }
+        crate::AttributeValue::Money { amount: 70, .. }
     ));
     let again = db.rewrite(used.revision).unwrap();
     let undone = db.commit_scene(again, scene(json!([]), json!([]))).unwrap();
@@ -217,7 +217,7 @@ fn multiple_purchases_and_partial_transfer_keep_distinct_stacks() {
     let wallet = db.public_attributes(shared.revision, 2).unwrap();
     assert!(matches!(
         wallet[0].value,
-        crate::AttributeValue::Number { amount: 60, .. }
+        crate::AttributeValue::Money { amount: 60, .. }
     ));
 }
 

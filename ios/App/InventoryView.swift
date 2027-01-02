@@ -36,10 +36,14 @@ struct InventoryView: View {
                 if !wallets.isEmpty {
                     Section {
                         ForEach(wallets, id: \.id) { row in
-                            HStack {
-                                Image(systemName: "wallet.bifold").foregroundStyle(Color.pine)
-                                AttributeRow(item: row)
-                            }
+                            NavigationLink {
+                                WalletHistory(wallet: row, history: history, clock: world.timeline)
+                            } label: {
+                                HStack {
+                                    Image(systemName: "wallet.bifold").foregroundStyle(Color.pine)
+                                    AttributeRow(item: row)
+                                }
+                            }.accessibilityHint("入出金履歴を開きます")
                         }
                     }
                 }
@@ -58,7 +62,7 @@ struct InventoryView: View {
                 let items = try await history.local.inventory(history.story, through: editable ? nil : history.through)
                 let attributes = try await history.local.attributes(history.story, through: history.through)
                 try Task.checkCancellation()
-                wallets = attributes.filter { $0.pageId == world.player && $0.name.hasPrefix("所持金") }
+                wallets = attributes.filter { $0.pageId == world.player && $0.isWallet }
                 pack = items
                 failed = false
             } catch { if !Task.isCancelled { failed = true } }

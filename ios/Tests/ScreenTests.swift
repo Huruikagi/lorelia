@@ -213,18 +213,37 @@ final class ScreenTests: XCTestCase {
         bagBook.local = bagLocal
         bagBook.display(bagState)
         let bagWorld = try XCTUnwrap(bagState.world)
-        let bagHistory = try XCTUnwrap(SharedHistory(local: bagLocal, story: bagState, book: bagBook))
         let bag = try await bagLocal.inventory(bagState)
         let gift = try XCTUnwrap(bag.items.first { $0.name == "髪飾り" })
+        let funds = try await bagLocal.attributes(bagState, through: bagState.turnCount)
+        let purse = try XCTUnwrap(funds.first(where: \.isWallet))
+        let reward = try await bagLocal.prepare(bagState, text: "依頼の報告をする。")
+        let paid = try await bagLocal.finish(reward, stream: StoryStream(text: """
+        受付で報酬を受け取り、白鹿亭の宿代を払った。
+        【記録】
+        {"at":"0042-04-01 17:00","summary":"宿に戻った。","entries":[],"rules":[],"attributes":[
+          {"op":"pay","to":"\(purse.id)","amount":200,"note":"討伐依頼の報酬","evidence":"報酬を受け取り"},
+          {"op":"pay","from":"\(purse.id)","amount":30,"note":"白鹿亭の宿代","evidence":"白鹿亭の宿代を払った"}]}
+        """, completed: true))
+        bagBook.display(paid)
+        let paidHistory = try XCTUnwrap(SharedHistory(local: bagLocal, story: paid, book: bagBook))
+        let balances = try await bagLocal.attributes(paid, through: paid.turnCount)
+        let wallet = try XCTUnwrap(balances.first(where: \.isWallet))
+        let entries = try await bagLocal.walletHistory(paid, wallet: wallet.id, through: paid.turnCount)
+        XCTAssertEqual(entries.map(\.balance), [240, 270, 70, 100])
+        XCTAssertEqual(Set(entries.map(\.id)).count, 4)
         let screens: [(String, AnyView)] = developerScreens + [
+            ("bag-wallet", AnyView(NavigationStack {
+                WalletHistory(wallet: wallet, history: paidHistory, clock: bagWorld.timeline)
+            }.readingAppearance())),
             ("bag", AnyView(StoryPanel(book: bagBook, panel: .inventory))),
             ("bag-worn", AnyView(NavigationStack {
-                InventoryView(history: bagHistory, world: bagWorld, editable: true, tab: .worn)
+                InventoryView(history: paidHistory, world: bagWorld, editable: true, tab: .worn)
             }.readingAppearance())),
             ("bag-gift", AnyView(NavigationStack {
-                ItemDetail(history: bagHistory, world: bagWorld, item: gift, slots: bag.slots, editable: true)
+                ItemDetail(history: paidHistory, world: bagWorld, item: gift, slots: bag.slots, editable: true)
             }.readingAppearance())),
-            ("bag-edit", AnyView(ItemCorrection(history: bagHistory, world: bagWorld, slots: bag.slots, draft: gift) {})),
+            ("bag-edit", AnyView(ItemCorrection(history: paidHistory, world: bagWorld, slots: bag.slots, draft: gift) {})),
             ("attributes", AnyView(NavigationStack {
                 WikiArticle(world: attrWorld, page: attrWorld.pages[0], memories: attrHistory) { _ in }
             }.readingAppearance())),
